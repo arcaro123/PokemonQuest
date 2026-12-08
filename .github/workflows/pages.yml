@@ -27,18 +27,26 @@ jobs:
       # Copia només el joc a una carpeta i el compila amb pygbag
       - name: Compilar amb pygbag
         run: |
-          pip install pygbag
+          pip install pygbag pygame
           mkdir game
           cp main.py game/
           cp -r assets game/
           python -m pygbag --build game
+          mkdir game_visual
+          cp visual/main.py visual/integracio_visual.py game_visual/
+          cp -r assets visual/visual_v7 game_visual/
+          cp visual/smoke.py game_visual/
+          (cd game_visual && python smoke.py)
+          rm -f game_visual/smoke.py game_visual/visual_*.json
+          python -m pygbag --build game_visual
 
       # Pàgina d'inici (per a Google) a l'arrel i el joc a /play/
       - name: Preparar el lloc web
         run: |
-          mkdir -p _site/play
+          mkdir -p _site/play _site/play-visual
           cp -r web/. _site/
           cp -r game/build/web/. _site/play/
+          cp -r game_visual/build/web/. _site/play-visual/
           touch _site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3

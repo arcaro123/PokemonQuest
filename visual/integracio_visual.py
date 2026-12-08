@@ -1,0 +1,312 @@
+import math, argparse, base64, hashlib, io, os, shutil, subprocess, sys, tempfile, urllib.request, zipfile
+from pathlib import Path
+BASE_COMMIT = 'ece2898ef833e261467264bcccee9147527204b1'
+BASE_BLOB = '3cb90dda88235984ba9a64ed3a127063d4620b53'
+REGIONS = ('Bosc dels Ecos','Costa de les Marees','Mines de Cristall','Cims del Silenci','Cor del Volcà','Ciutadella Perduda')
+EXTRA = {'Vaporeon': ('Pikachu', (100,210,255)), 'Leafeon': ('Jolteon', (138,210,100)), 'Umbreon': ('Pikachu', (235,206,96))}
+ENEMY_FILES = {0: 'zubat', 1: 'butterfree', 3: 'beedrill', 2: 'poochyena'}
+
+def install(g):
+    pg=g['pygame']; screen=g['screen']; W,H=screen.get_size(); assetdir=Path(__file__).parent/'visual_v7'
+    old_load=g['load_textures']; bg_cache={}; raw={}; tiles={}; current=[-1]; font=g['_font']
+    ink=(240,236,219); dim=(181,193,201); gold=(245,194,111); aqua=(115,223,218)
+    def image(name):
+        if name not in raw: raw[name]=pg.image.load(str(assetdir/name)).convert_alpha()
+        return raw[name]
+    def text(t,x,y,size=24,color=ink,bold=False,center=False):
+        s=font(size,bold).render(str(t),True,color); screen.blit(s,(int(x-s.get_width()/2 if center else x),int(y))); return s.get_width()
+    def panel(rect,active=False,alpha=224):
+        r=pg.Rect(rect); s=pg.Surface(r.size,pg.SRCALPHA); s.fill((18,27,42,alpha) if not active else (38,42,51,alpha)); screen.blit(s,r.topleft)
+        pg.draw.rect(screen,gold if active else (84,104,121),r,2 if active else 1,border_radius=5)
+        if active: pg.draw.line(screen,gold,(r.x+9,r.y+4),(r.x+9,r.bottom-5),3)
+    def backdrop(region,player_x=None,menu=False):
+        key=region,menu
+        if key not in bg_cache:
+            im=image(f'bioma{region}.jpg'); k=max((W+180)/im.get_width(),H/im.get_height()); bg_cache[key]=pg.transform.scale(im,(round(im.get_width()*k),round(im.get_height()*k))).convert()
+        im=bg_cache[key]; extra=im.get_width()-W
+        ratio=.50 if player_x is None else .40+.20*max(0,min(1,player_x/max(1,W-40)))
+        screen.blit(im,(-int(extra*ratio),-(im.get_height()-H)//2))
+        if not menu:
+            shade=tiles.get('shade')
+            if shade is None: shade=pg.Surface((W,H),pg.SRCALPHA);shade.fill((8,17,31,45));tiles['shade']=shade
+            screen.blit(shade,(0,0))
+    player_anim={}; enemy_anim={}; enemy_sizes={}
+    def player_pose(ch,state,vy,on_ground,now):
+        i=next((i for i,c in enumerate(g['CHARACTERS']) if c is ch),0)
+        key='duck' if state=='ajupit' else ('jump' if vy<0 else 'fall') if not on_ground else 'run' if state=='camina' else 'idle'
+        frames=player_anim[i][key];return frames[(now//(90 if key=='run' else 180))%len(frames)]
+    def draw_flyer(kind,enemy,flip,now):
+        frames=enemy_anim[kind];im=frames[(now//105)%len(frames)][int(flip)]
+        g['visual_entity_blit'](im,enemy.topleft)
+    def decoration(gs,now):
+        # Decorative only; never generates collisions, objects or random gameplay state.
+        region=min(5,max(0,(gs.level-1)//2))
+        if gs.is_boss:return
+        names=('decor_fulles.png','decor_flors.png','decor_cristall.png','decor_cristall.png','decor_cristall.png','decor_estendard.png')
+        name=names[region]
+        if name not in tiles:
+            im=image(name);h=22 if region in (0,1) else 30;tiles[name]=pg.transform.scale(im,(max(1,round(im.get_width()*h/im.get_height())),h))
+        im=tiles[name]
+        for i,p in enumerate(gs.platforms):
+            if p.width<150 or (i+gs.level)%3:continue
+            x=p.centerx
+            if 150<x<W-12:screen.blit(im,(x,p.top-im.get_height()+2))
+    def load():
+        import copy
+        yield from old_load()
+        original={c.nom:c for c in g['CHARACTERS']}
+        if not {'Jolteon','Flareon'} <= original.keys():
+            raise ValueError('Falten els sprites originals de Jolteon o Flareon.')
+        roster=[original['Pikachu'],original['Jolteon'],original['Flareon']]
+        for name,(profile,color) in EXTRA.items():
+            path=Path(__file__).parent/'assets'/f'{name.lower()}.png'
+            if not path.is_file(): continue
+            # Reuse an existing gameplay profile during phase 1; balance is deferred.
+            g['ABILITIES'][name]=copy.deepcopy(g['ABILITIES'][profile])
+            g['SPECIAL_BY_CHAR'][name]=g['SPECIAL_BY_CHAR'][profile]
+            g['ATTACK_COLORS'][name]=color
+            roster.append(g['make_eevee_evolution'](name,str(path)))
+        g['CHARACTERS'][:]=roster
+        g['ACTIVE']['nom']=roster[0].nom
+        for i,ch in enumerate(roster):
+            player_anim[i]={'idle':[ch.idle],'run':ch.run,'jump':[ch.run[0]],'fall':[ch.run[-1]],'duck':[ch.duck]}
+        # Enemy replacements only when a local authorized file has been supplied.
+        extra=Path(__file__).parent/'pokemon_enemies'
+        def enemy_frame(stem,size,frame):
+            path=extra/f'{stem}_{frame}.png'
+            if not path.is_file():path=extra/f'{stem}.png'
+            if not path.is_file():return None
+            im=pg.image.load(str(path)).convert_alpha()
+            bb=im.get_bounding_rect()
+            if not bb.width or not bb.height:raise ValueError(f'Sprite buit: {path.name}')
+            im=im.subsurface(bb).copy();k=min(size[0]/bb.width,size[1]/bb.height)
+            im=pg.transform.scale(im,(max(1,round(bb.width*k)),max(1,round(bb.height*k))))
+            out=pg.Surface(size,pg.SRCALPHA);out.blit(im,((size[0]-im.get_width())//2,size[1]-im.get_height()));return out
+        for kind,key in ((0,'enemy_texture1'),(1,'enemy_texture2'),(3,'enemy_chaser_texture')):
+            old=g[key];size=old.get_size();enemy_sizes[kind]=size;frames=[]
+            for f in range(4):
+                im=enemy_frame(ENEMY_FILES[kind],size,f)
+                if im is None:break
+                frames.append((im,pg.transform.flip(im,True,False)))
+            enemy_anim[kind]=frames or [(old,pg.transform.flip(old,True,False))]
+            g[key]=enemy_anim[kind][0][0]
+        ground=g['ground_frames'][0]
+        if ground:
+            seq=[enemy_frame(ENEMY_FILES[2],ground[0].get_size(),f) for f in range(4)]
+            if all(im is not None for im in seq):
+                ground[:]=seq;g['ground_frames'][1][:]=[pg.transform.flip(im,True,False) for im in seq];g['ground_bob'][:]=[0]*4
+        # Giratina and Poké Balls remain the original game's resources.
+        g['_face_cache'].clear();g['logo_texture']=None
+        yield 'Pokémon del projecte carregats'
+    def bg(path):screen.blit(image('menu.jpg'),(0,0))
+    def ambient(level,now,player_x):
+        r=min(5,max(0,(level-1)//2)); backdrop(r,player_x)
+        if current[0]!=r:
+            current[0]=r
+            for key,sz in [('platform_texture',(50,50)),('float_platform_texture',(50,30))]:
+                ck=(r,sz)
+                if ck not in tiles: tiles[ck]=image(f'tile_float{r}.png' if sz[1]==30 else f'tile{r}.png').convert()
+                g[key]=tiles[ck]
+        # Region-specific animated atmosphere. No calls to the gameplay RNG.
+        colors=((205,241,150),(184,231,247),(169,200,255),(240,249,255),(255,155,73),(213,175,250))
+        for i in range(26 if r==3 else 18):
+            t=now/1000; v=(9,14,6,20,16,5)[r]; x=int((i*173+t*(v+2*(i%4)))%W)
+            if r in (3,1):y=int((i*97+t*(17+i%8))%H)
+            elif r==4:y=int((i*97-t*(22+i%7))%H)
+            else:y=int((i*97+math.sin(t*.8+i)*12)%H)
+            pg.draw.circle(screen,colors[r],(x,y),1+(i%9==0))
+    def ornament(r,active=False,kind='boto'):
+        name=kind+('_actiu' if kind=='boto' and active else '_activa' if kind=='placa' and active else '')+'.png'
+        im=image(name); screen.blit(pg.transform.scale(im,r.size) if im.get_size()!=r.size else im,r.topleft)
+    def menu_buttons(): return [pg.Rect(48,232+i*64,360,56) for i in range(5)]
+    def medal_button():return pg.Rect(W-87,H-87,56,56)
+    def menu(play_label='JUGAR',has_run=False):
+        screen.blit(image('menu.jpg'),(0,0))
+        if 'menu_gradient' not in tiles:
+            shade=pg.Surface((W,H),pg.SRCALPHA)
+            for x in range(W):pg.draw.line(shade,(5,15,28,max(0,int(180*(1-x/650)))),(x,0),(x,H))
+            tiles['menu_gradient']=shade
+        screen.blit(tiles['menu_gradient'],(0,0))
+        ornament(pg.Rect(30,55,530,88),kind='titol');text('PokemonQuest',295,79,42,ink,True,True)
+        text('Aventura de plataformes',58,159,22,aqua,True)
+        labels=[play_label.capitalize(),'Santuari · habilitats','Crèdits','Ajuda','Sortir'];mouse=pg.mouse.get_pos()
+        for i,(r,label) in enumerate(zip(menu_buttons(),labels)):
+            active=r.collidepoint(mouse);ornament(r,active or i==0 and not any(q.collidepoint(mouse) for q in menu_buttons()));text(label,r.centerx,r.y+15,26,ink,True,True)
+        text('Dificultat: '+g['diff']()['nom']+'  ·  D',58,568,20,ink);text('Punts: '+str(g['SAVE']['points']),58,599,20,gold)
+        r=medal_button();panel(r,r.collidepoint(mouse));g['draw_medal'](screen,r.centerx,r.centery,38,'normal',True,True,pg.time.get_ticks());text(f"{g['count_medals']()}/{g['MEDALS_TOTAL']}",r.centerx,r.y-24,18,gold,True,True)
+        if has_run:text('R  ·  Nova partida',58,635,18,ink)
+        if g['MUTED']['on']:text('So desactivat',58,660,16,ink)
+        text('EDICIÓ VISUAL · PROVES',W-280,16,15,ink);pg.display.flip()
+    def cards_for(indices,slots=6):
+        w=150; gap=12; n=slots
+        start=(W-(n*w+(n-1)*gap))//2
+        return [pg.Rect(start+i*(w+gap),280,w,234) for i in range(len(indices))]
+    def select_cards():return cards_for(list(range(len(g['CHARACTERS']))))
+    def death_cards(used):
+        indices=[i for i in range(len(g['CHARACTERS'])) if i not in used]
+        return list(zip(indices,cards_for(indices,len(indices)))) if indices else []
+    def display_name(i):return g['CHARACTERS'][i].nom
+    def display_sprite(i):return g['CHARACTERS'][i].idle.surf[0]
+    def selection(selected,used,remaining=False):
+        screen.blit(image('santuari.jpg'),(0,0));ornament(pg.Rect(W//2-265,28,530,88),kind='titol');text('SANTUARI',W//2,49,46,ink,True,True)
+        text('Tria el teu Pokémon',W//2,124,23,ink,True,True)
+        pairs=death_cards(used) if remaining else list(enumerate(select_cards()))
+        if not remaining:
+            roster_names=[c.nom for c in g['CHARACTERS']]
+            missing=[name for name in EXTRA if name not in roster_names]
+            for j,name in enumerate(missing):
+                r=cards_for(range(6))[len(roster_names)+j]
+                panel((r.x,r.y,r.w,176),False,190)
+                text('?',r.centerx,r.y+35,52,dim,True,True)
+                ornament(pg.Rect(r.x,r.y+181,r.w,52),False,'placa')
+                text(name,r.centerx,r.y+191,22,dim,True,True)
+                text('Pendent de sprite',r.centerx,r.y+238,16,ink,False,True)
+        for i,r in pairs:
+            active=i==selected and i not in used
+            im=display_sprite(i);bb=im.get_bounding_rect()
+            if bb.width and bb.height:
+                im=im.subsurface(bb).copy();k=min(128/im.get_width(),135/im.get_height());im=pg.transform.scale(im,(max(1,round(im.get_width()*k)),max(1,round(im.get_height()*k))))
+            ped=image('pedestal_actiu.png' if active else 'pedestal.png');ped=pg.transform.scale(ped,(r.w,62));screen.blit(ped,(r.x,r.y+128))
+            g['visual_entity_blit'](im,(r.centerx-im.get_width()//2,r.y+149-im.get_height()),'player')
+            ornament(pg.Rect(r.x,r.y+181,r.w,52),active,'placa');text(display_name(i),r.centerx,r.y+191,23,ink,True,True)
+            if i in used:text('No disponible',r.centerx,r.y+238,17,ink,True,True)
+        panel((W//2-315,564,630,74),False,235);text(display_name(selected),W//2,572,32,gold,True,True);text('Tria amb les fletxes o el ratolí',W//2,610,19,ink,False,True)
+        text('ENTER o clic: començar   ·   ESC: tornar',W//2,669,20,ink,True,True);pg.display.flip()
+    def death_selection(selected,used):selection(selected,used,True)
+    def hud(gs,selected,used,now,shown_time):
+        ornament(pg.Rect(12,12,285,107),kind='titol');ornament(pg.Rect(W-254,12,242,107),kind='titol')
+        im=display_sprite(selected);k=min(50/im.get_width(),61/im.get_height());im=pg.transform.scale(im,(round(im.get_width()*k),round(im.get_height()*k)));screen.blit(im,(26,28));text(display_name(selected),88,24,27,ink,True);text(g['diff']()['nom'],88,57,18,dim);text('Vides extra: '+str(gs.extra_lives),88,81,18,dim)
+        region=min(5,max(0,(gs.level-1)//2))
+        if not gs.is_boss:
+            text(REGIONS[region],W//2,19,24,ink,True,True);text(f'Nivell {gs.level}',W//2,48,18,ink,False,True)
+        text(f'{shown_time:.1f} s',W-236,24,21,ink,True)
+        if not gs.is_boss:text(f'Poké Balls: {gs.collected_pokeballs}/{gs.total_pokeballs}',W-236,52,22,aqua,True);text(f'Punts: {g["SAVE"]["points"]} (+{gs.level_points})',W-236,83,18,gold)
+        nom=g['CHARACTERS'][selected].nom
+        if g['attacks_unlocked'](nom):
+            panel((12,128,285,49),False,212);text('ATAC',25,135,15,dim,True);g['draw_cd_bar'](94,145,185,7,1-max(0,gs.attack_ready_at-now)/g['ATTACK_COOLDOWN_MS'],aqua)
+        else:text('Atac bloquejat · Santuari',24,132,17,ink,True)
+        sid=g['SPECIAL_BY_CHAR'].get(nom)
+        if sid and g['ability_level'](nom,sid)>0:
+            panel((12,183,285,40),False,212);text('ESPECIAL',25,192,15,dim,True);g['draw_cd_bar'](113,200,165,7,1-max(0,gs.special_ready_at-now)/max(1,gs.special_cd_total),gold)
+        if gs.combo>=2 and now-gs.last_pickup_at<=g['COMBO_WINDOW_MS']:text(f'COMBO ×{gs.combo}',24,232,24,gold,True)
+        if not gs.is_boss and g['RUN']['deaths']==0:text('Recompensa sense morts',W//2,73,16,gold,False,True)
+    g.update(load_textures=load,imprimir_pantalla_fons=bg,draw_ambient=ambient,show_start_menu=menu,get_menu_buttons=menu_buttons,get_medals_button=medal_button,show_character_select=selection,get_select_card_rects=select_cards,show_death_character_select=death_selection,get_death_select_card_rects=death_cards,visual_hud=hud,visual_pose=player_pose,visual_flyer=draw_flyer,visual_decoration=decoration,YELLOW=gold,GOLD=gold)
+
+    terrain_cache={}
+    def terrain(gs,p):
+        region=min(5,max(0,(gs.level-1)//2))
+        candidates=[q for q in gs.platforms if q.height<50 and q.width>=120]
+        special=bool(not gs.is_boss and candidates and gs.level%3==0 and p==candidates[-1])
+        key=(region,p.width,p.height,special)
+        if key not in terrain_cache:
+            tile=image(f'tile_float{region}.png' if p.height<50 else f'tile{region}.png')
+            tile=pg.transform.scale(tile,(50,p.height))
+            out=pg.Surface(p.size,pg.SRCALPHA)
+            for x in range(0,p.width,50):out.blit(tile,(x,0),(0,0,min(50,p.width-x),p.height))
+            edge=(13,22,34,220);pg.draw.line(out,edge,(0,0),(0,p.height-1),2);pg.draw.line(out,edge,(p.width-1,0),(p.width-1,p.height-1),2)
+            pg.draw.line(out,edge,(0,p.height-1),(p.width-1,p.height-1),2)
+            if special and p.height>=18:
+                tint=((86,118,81),(105,103,84),(87,75,137),(106,147,178),(116,72,60),(120,107,88))[region]
+                for x in range(9,p.width-8,37):pg.draw.line(out,tint,(x,8),(x+3,p.height-4),2)
+            if len(terrain_cache)>128:terrain_cache.clear()
+            terrain_cache[key]=out
+        screen.blit(terrain_cache[key],p.topleft)
+    g['visual_platform']=terrain
+    def loading(msg,step):
+        screen.blit(image('menu.jpg'),(0,0));panel((W//2-320,H//2-108,640,216),True,235)
+        text('PokemonQuest',W//2,H//2-76,42,gold,True,True);text(msg,W//2,H//2-14,24,ink,False,True)
+        bar=pg.Rect(W//2-250,H//2+45,500,18);pg.draw.rect(screen,(35,44,55),bar,border_radius=5)
+        fraction=max(0,min(1,step/(g['LOAD_STEPS']+1)))
+        if fraction:pg.draw.rect(screen,aqua,(bar.x,bar.y,int(bar.w*fraction),bar.h),border_radius=5)
+        text(f'{int(fraction*100)} %',W//2,H//2+72,18,ink,True,True);pg.display.flip()
+    def pause(snapshot):
+        screen.blit(snapshot,(0,0));panel((W//2-235,H//2-130,470,260),True,245)
+        text('PAUSA',W//2,H//2-99,46,gold,True,True);text('P o ESC · Continuar',W//2,H//2-10,26,ink,True,True)
+        text('N · So '+('desactivat' if g['MUTED']['on'] else 'activat'),W//2,H//2+43,22,dim,False,True);pg.display.flip()
+    def victory(time_taken,collected_pokeballs,total_pokeballs,level,points_gained=0,points_total=0,best_time=None,is_record=False):
+        backdrop(min(5,max(0,(level-1)//2)));panel((W//2-320,38,640,H-85),True,238)
+        text('NIVELL COMPLETAT',W//2,62,42,gold,True,True);text(f'Nivell {level} · {REGIONS[min(5,max(0,(level-1)//2))]}',W//2,125,24,ink,True,True)
+        text(f'Poké Balls: {collected_pokeballs}/{total_pokeballs}',W//2,182,28,aqua,True,True);text(f'+{points_gained} punts · Total {points_total}',W//2,233,27,gold,True,True)
+        text(f'Temps: {time_taken:.2f} s',W//2,281,24,ink,False,True)
+        if best_time is not None:text(('Nou rècord: ' if is_record else 'Rècord: ')+f'{best_time:.2f} s',W//2,322,22,ink,False,True)
+        for name,label,r in g['get_victory_buttons'](level):
+            ornament(r,r.collidepoint(pg.mouse.get_pos()));text('SANTUARI' if name=='shop' else label,r.centerx,r.y+13,24,ink,True,True)
+        pg.display.flip()
+    def defeat(bg,t,info):
+        screen.blit(bg,(0,0));panel((W//2-320,70,640,H-140),True,245)
+        text('FI DE LA PARTIDA',W//2,105,43,(255,172,140),True,True);text('Giratina' if info['boss'] else f'Nivell {info["level"]}',W//2,180,28,ink,True,True)
+        if info['boss']:text(f'Vida del boss restant: {info["boss_pct"]} %',W//2,248,24,ink,False,True)
+        else:text(f'Poké Balls: {info["balls"][0]}/{info["balls"][1]}',W//2,248,24,ink,False,True)
+        text(f'Punts: {g["SAVE"]["points"]}',W//2,300,26,gold,True,True)
+        if t>=g['GO_INPUT_MS']:
+            for i,label in enumerate(('ENTER · Tornar-ho a provar','B · Santuari','ESC · Menú')):
+                r=pg.Rect(W//2-210,355+i*58,420,48);ornament(r,i==0);text(label,r.centerx,r.y+12,23,ink,True,True)
+        pg.display.flip()
+    g.update(draw_loading=loading,show_pause=pause,show_victory_screen=victory,show_game_over=defeat)
+
+    # Captures del buffer real de Pygame, mai d'un mockup.
+    if not g['IS_WEB']:
+        old_get=pg.event.get;old_flip=pg.display.flip;pending=[False];count=[0]
+        def events(*args,**kwargs):
+            result=[]
+            for event in old_get(*args,**kwargs):
+                if event.type==pg.KEYDOWN and event.key==pg.K_F12:pending[0]=True
+                else:result.append(event)
+            return result
+        def flip():
+            if pending[0]:
+                pending[0]=False;count[0]+=1; p=Path(__file__).parent/'captures';p.mkdir(exist_ok=True);name=p/f'captura_{__import__("time").time_ns()}_{count[0]:03}.png';pg.image.save(screen,str(name));print('Captura real:',name)
+            return old_flip()
+        pg.event.get=events;pg.display.flip=flip
+
+def install_contrast(g):
+    from collections import deque, OrderedDict
+    pg=g['pygame']; cache=OrderedDict(); old_load=g['load_textures']
+    def repair(surface):
+        w,h=surface.get_size()
+        alpha=[surface.get_at((x,y)).a for y in range(h) for x in range(w)]
+        seen=bytearray(w*h); queue=deque()
+        def visit(i):
+            if alpha[i]==0 and not seen[i]:seen[i]=1;queue.append(i)
+        for x in range(w):visit(x);visit((h-1)*w+x)
+        for y in range(h):visit(y*w);visit(y*w+w-1)
+        while queue:
+            i=queue.popleft();x,y=i%w,i//w
+            if x:visit(i-1)
+            if x<w-1:visit(i+1)
+            if y:visit(i-w)
+            if y<h-1:visit(i+w)
+        for i,a in enumerate(alpha):
+            if a==0 and not seen[i]:surface.set_at((i%w,i//w),(0,0,0,255))
+    def outlined(im,role):
+        key=(id(im),role)
+        if key in cache:cache.move_to_end(key);return cache[key][1]
+        w,h=im.get_size();mask=pg.mask.from_surface(im,127)
+        pale=mask.to_surface(setcolor=(170,220,250,210) if role=='player' else (255,170,110,210),unsetcolor=(0,0,0,0))
+        dark=mask.to_surface(setcolor=(12,16,24,255),unsetcolor=(0,0,0,0))
+        out=pg.Surface((w+6,h+6),pg.SRCALPHA)
+        for dx in range(-3,4):
+            for dy in range(-3,4):
+                if dx*dx+dy*dy<=9:out.blit(pale,(3+dx,3+dy))
+        for dx in range(-2,3):
+            for dy in range(-2,3):
+                if dx*dx+dy*dy<=4:out.blit(dark,(3+dx,3+dy))
+        out.blit(im,(3,3));cache[key]=(im,out)
+        if len(cache)>128:cache.popitem(last=False)
+        return out
+    def entity_blit(im,pos,role='enemy',target=None):
+        target=g['screen'] if target is None else target
+        x,y=pos.topleft if hasattr(pos,'topleft') else pos[:2]
+        return target.blit(outlined(im,role),(int(x)-3,int(y)-3))
+    def draw(self,target,direccio,centre_x,peus_y,dy=0):
+        im=self.surf[direccio];bb=self.bb[direccio]
+        return entity_blit(im,(centre_x-bb.centerx,peus_y-bb.bottom+dy),'player',target)
+    def load():
+        yield from old_load()
+        for ch in g['CHARACTERS']:
+            if ch.nom.lower()=='jolteon':
+                for spr in [ch.idle,*ch.run,ch.duck]:
+                    for direction,im in spr.surf.items():
+                        repair(im);spr.bb[direction]=im.get_bounding_rect()
+        cache.clear();g.get('_face_cache',{}).clear()
+    g['Sprite'].draw=draw;g['load_textures']=load;g['visual_entity_blit']=entity_blit
