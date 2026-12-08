@@ -369,6 +369,88 @@ def install(g):
         else:
             pg.draw.polygon(im,mid,[(0,0),(w-1,0),(int(w*.82),max(3,h//8)),(int(w*.62),3),(int(w*.37),max(3,h//10)),(int(w*.15),max(3,h//7))])
         return pixel_scale(im,(width,height))
+    def cloud_art(region,width,height,seed):
+        rng=art_random.Random(seed)
+        w,h=max(2,(width+1)//2),max(8,(height+1)//2)
+        im=pg.Surface((w,h+8),pg.SRCALPHA)
+        dark,mid,rock,cap,accent=palettes[region]
+        shadow=(102,139,163) if region==1 else (112,147,186)
+        middle=(174,203,220) if region==1 else (181,207,230)
+        light=(221,235,239) if region==1 else (231,243,250)
+        outline=[(0,0),(w-1,0),(w-1,h//2)]
+        x=w-1
+        while x>0:
+            x=max(0,x-rng.randint(3,10))
+            outline.append((x,h+rng.randint(-3,6)))
+        outline.append((0,h//2))
+        pg.draw.polygon(im,shadow,outline)
+        x=0
+        while x<w:
+            span=rng.randint(7,19); end=min(w-1,x+span)
+            low=rng.randint(max(3,h//2),h+1)
+            pg.draw.polygon(im,middle,[(x,0),(end,0),(end,low-3),(max(x,end-3),low),(x+span//3,low),(x,low-3)])
+            pg.draw.lines(im,light,False,[(x,0),(end,0),(end,max(1,low//3))],2)
+            x+=span
+        pg.draw.line(im,light,(0,0),(w-1,0),2)
+        mask=pg.Surface(im.get_size(),pg.SRCALPHA)
+        pg.draw.polygon(mask,(255,255,255,255),outline)
+        im.blit(mask,(0,0),special_flags=pg.BLEND_RGBA_MULT)
+        return pixel_scale(im,(width,height+16))
+    def gate_art(region):
+        # Shared 2-pixel art scale; distinct arch material and regional ornaments.
+        dark,mid,rock,cap,accent=palettes[region]
+        frame=pg.Surface((36,44),pg.SRCALPHA)
+        shape=[(2,43),(2,16),(5,9),(10,4),(16,1),(20,1),(27,4),(32,10),(34,16),(34,43)]
+        inner=[(8,43),(8,18),(10,12),(15,8),(21,8),(26,12),(28,18),(28,43)]
+        pg.draw.polygon(frame,dark,shape)
+        pg.draw.lines(frame,rock,False,shape,3)
+        pg.draw.polygon(frame,(0,0,0,0),inner)
+        pg.draw.lines(frame,cap,False,inner,1)
+        for side in (5,31):
+            for y in range(19,40,6):
+                if region==0:
+                    pg.draw.line(frame,accent,(side,y),(side+(-2 if side>18 else 2),y-3),1)
+                elif region in (2,3):
+                    pg.draw.polygon(frame,accent,[(side,y-3),(side+2,y),(side,y+3),(side-2,y)])
+                elif region==4:
+                    pg.draw.lines(frame,accent,False,[(side,y-2),(side-1,y),(side+1,y+2)],1)
+                else:
+                    pg.draw.line(frame,cap,(side-2,y),(side+2,y),1)
+        pg.draw.polygon(frame,accent,[(18,2),(21,5),(18,8),(15,5)])
+        pg.draw.rect(frame,rock,(1,41,34,3))
+        leaf=pg.Surface((12,35),pg.SRCALPHA)
+        pg.draw.rect(leaf,mid,(0,0,12,35))
+        for x in (2,6,10):
+            pg.draw.line(leaf,rock,(x,0),(x,34),1)
+        for y in (5,27):
+            pg.draw.rect(leaf,dark,(0,y,12,3))
+            pg.draw.rect(leaf,cap,(1,y,10,1))
+        pg.draw.rect(leaf,accent,(9,17,2,3))
+        return frame,leaf
+    def regional_exit(gs,now):
+        door=gs.exit_rect
+        if door is None:return
+        region=min(5,max(0,(gs.level-1)//2))
+        dark,mid,rock,cap,accent=palettes[region]
+        frame,leaf=cache_art(('gate',region),lambda:gate_art(region))
+        progress=min(1.,max(0.,(now-gs.exit_enter_at)/650)) if gs.exit_enter_at else 0.
+        progress=progress*progress*(3-2*progress)
+        canvas=pg.Surface((36,44),pg.SRCALPHA)
+        pg.draw.polygon(canvas,(14,23,35),[(8,43),(8,18),(10,12),(15,8),(21,8),(26,12),(28,18),(28,43)])
+        if progress>0:
+            for j in range(4):
+                pg.draw.line(canvas,tuple(int(c*(.25+j*.12)) for c in accent),(10+j*2,22),(10+j*2,42),1)
+        visible=max(0,int(10*(1-progress)))
+        if visible:
+            canvas.blit(leaf,(8,9),(0,0,visible,34))
+            canvas.blit(pg.transform.flip(leaf,True,False),(28-visible,9),(12-visible,0,visible,34))
+        canvas.blit(frame,(0,0))
+        size=(door.width+24,door.height+12)
+        screen.blit(pixel_scale(canvas,size),(door.centerx-size[0]//2,door.bottom-size[1]))
+        if not gs.exit_enter_at:
+            y=door.top-20+int(2*math.sin(now/220))
+            pg.draw.polygon(screen,accent,[(door.centerx,y-5),(door.centerx+5,y),(door.centerx,y+5),(door.centerx-5,y)])
+    g['draw_exit']=regional_exit
     def terrain(gs,p):
         region=min(5,max(0,(gs.level-1)//2))
         seed=(gs.level*1000003+p.x*131+p.y*313+p.width*17+p.height)
@@ -381,18 +463,8 @@ def install(g):
             skey=('support',region,bw,bh,seed)
             screen.blit(cache_art(skey,lambda:structure_piece(region,bw,bh,seed)),(p.x+10,p.bottom))
         if p.height<50 and p.top<H-300 and region in (1,3) and p!=chosen:
-            # Existing cloud style retained for V6; improved separately.
-            ck=('cloud',region,p.width,p.height)
-            def cloud_piece():
-                cloud=pg.Surface((p.width,p.height+22),pg.SRCALPHA)
-                shade=(146,169,189) if region==3 else (175,194,207)
-                light=(225,239,247)
-                for x in range(10,p.width-5,24):
-                    pg.draw.ellipse(cloud,shade,(max(0,x-19),9,38,34))
-                    pg.draw.ellipse(cloud,light,(max(0,x-18),2+(x//24%3)*3,36,29))
-                pg.draw.rect(cloud,light,(5,0,max(1,p.width-10),7),border_radius=3)
-                return cloud
-            screen.blit(cache_art(ck,cloud_piece),p.topleft)
+            ck=('cloud',region,p.width,p.height,seed)
+            screen.blit(cache_art(ck,lambda:cloud_art(region,p.width,p.height,seed)),p.topleft)
         else:
             key=('terrain',region,p.width,p.height,seed)
             screen.blit(cache_art(key,lambda:terrain_piece(region,p.width,p.height,seed,p.top==H-50)),p.topleft)
