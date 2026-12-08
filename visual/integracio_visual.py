@@ -24,7 +24,7 @@ def install(g):
         if key not in bg_cache:
             im=image(f'bioma{region}.jpg'); k=max((W+180)/im.get_width(),H/im.get_height()); bg_cache[key]=pg.transform.scale(im,(round(im.get_width()*k),round(im.get_height()*k))).convert()
         im=bg_cache[key]; extra=im.get_width()-W
-        ratio=.50 if player_x is None else .40+.20*max(0,min(1,player_x/max(1,W-40)))
+        ratio=.50
         screen.blit(im,(-int(extra*ratio),-(im.get_height()-H)//2))
         if not menu:
             shade=tiles.get('shade')
