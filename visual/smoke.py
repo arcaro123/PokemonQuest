@@ -8,7 +8,6 @@ assert [c.nom for c in g['CHARACTERS']][:3]==['Pikachu','Jolteon','Flareon']
 g['show_start_menu']()
 g['show_start_menu']('JUGAR',False,2)
 g['show_A']()
-g['draw_mouse_controls']()
 g['show_character_select'](0,set())
 g['show_character_select'](1,set())
 g['show_shop'](0,0,'',True)
@@ -21,7 +20,17 @@ for level in range(1,12):
     for i,c in enumerate(g['CHARACTERS']):
         pose=g['visual_pose'](c,'camina',0,True,1000)
         pose.draw(g['screen'],0,100,200)
-    assert any(p.left == 0 and p.right >= g['WIDTH'] and p.top == g['HEIGHT']-50 for p in gs.platforms)
+    floor=[p for p in gs.platforms if p.top==g['HEIGHT']-50]
+    assert floor and floor[0].left==0 and floor[-1].right>=g['WIDTH']
+    if 5<=level<11:
+        assert sum(p.width for p in floor)<g['WIDTH']
+    if level<11:
+        assert all(not b.colliderect(z) for b in gs.pokeballs for z in g['hud_reserved_rects']())
+        gs.exit_rect=g['choose_exit'](gs)
+        assert gs.exit_rect is not None
+        assert any(p.top==gs.exit_rect.bottom and p.left<=gs.exit_rect.left and p.right>=gs.exit_rect.right for p in floor)
+        g['draw_exit'](gs,1000)
+        g['draw_sky_hazards'](gs,1000)
     g['show_victory_screen'](4.5,8,8,level,8,8,None,False,1)
 g['show_pause'](g['screen'].copy())
 g['show_game_over'](g['screen'].copy(),3000,{'level':1,'boss':False,'balls':(3,8),'boss_pct':100})
