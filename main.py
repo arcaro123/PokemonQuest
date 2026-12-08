@@ -1524,7 +1524,52 @@ def build_platforms(level):
             if any(p.colliderect(q) for q in result):
                 continue
         result.append(p)
+    if level >= 5:
+        # Gaps remain jumpable; keep the starting and exit areas solid.
+        gap = min(125, 62 + (level-5)*12)
+        centers = (500,) if level < 8 else (365, 710)
+        floor = []
+        left = 0
+        for cx in centers:
+            right = cx-gap//2
+            floor.append(pygame.Rect(left, HEIGHT-50, right-left, 50))
+            left = cx+gap//2
+        floor.append(pygame.Rect(left, HEIGHT-50, WIDTH-left, 50))
+        result = floor + [p for p in result if p.top < HEIGHT-50]
     return result
+
+
+def choose_exit(gs):
+    options = []
+    for p in gs.platforms:
+        if p.top != HEIGHT-50:
+            continue
+        for x in range(p.left+12, p.right-60, 32):
+            door = pygame.Rect(x, p.top-76, 48, 76)
+            if abs(door.centerx-(gs.player_x+20)) < 125:
+                continue
+            if any(door.colliderect(q) for q in gs.platforms if q is not p):
+                continue
+            options.append(door)
+    return max(options, key=lambda d:abs(d.centerx-(gs.player_x+20))) if options else None
+
+
+def draw_exit(gs, now):
+    door = gs.exit_rect
+    if door is None:
+        return
+    progress = min(1.0, max(0.0, (now-gs.exit_enter_at)/650)) if gs.exit_enter_at else 0
+    pygame.draw.rect(screen, (37,29,25), door.inflate(12,6), border_top_left_radius=24, border_top_right_radius=24)
+    pygame.draw.rect(screen, (231,190,103), door.inflate(8,4), 3, border_top_left_radius=23, border_top_right_radius=23)
+    pygame.draw.rect(screen, (16,30,44), door, border_top_left_radius=20, border_top_right_radius=20)
+    width = max(0,int(door.width/2*(1-progress)))
+    if width:
+        for x in (door.left,door.right-width):
+            pygame.draw.rect(screen,(104,74,45),(x,door.top+8,width,door.height-8))
+            pygame.draw.line(screen,(191,151,82),(x+width//2,door.top+13),(x+width//2,door.bottom-4),2)
+    if not gs.exit_enter_at:
+        tip = _font(20,True).render('SORTIDA',True,GOLD)
+        screen.blit(tip,tip.get_rect(midbottom=(door.centerx,door.top-8)))
 
 
 class GameState:
@@ -1542,6 +1587,10 @@ class GameState:
         self.is_ducking = False
 
         self.jump_buffer_until = 0
+        self.exit_rect = None
+        self.exit_enter_at = 0
+        self.sky_hazards = []
+        self.sky_next = pygame.time.get_ticks()+6500
 
         self.alive = True
         self.has_died = False
@@ -1590,6 +1639,10 @@ class GameState:
 
         self._spawn_enemies()
         self._spawn_ground_enemy()
+        if not self.is_boss and self.level >= 4:
+            for _ in range(1+(self.level-4)//3):
+                w,h = enemy_hitbox_size(AI_KIND['sine'])
+                self._spawn_flyer(AI_KIND['sine'],w,h)
 
         self.attacks = []
         self.attack_ready_at = 0
@@ -1733,9 +1786,9 @@ class GameState:
         if self.is_boss:
             return
 
-        platforms = self.platforms[1:]
+        platforms = [p for p in self.platforms if p.top < HEIGHT-50]
 
-        keep = set(random.sample(range(len(platforms)), enemies_to_keep(len(platforms))))
+        keep = set(random.sample(range(len(platforms)), min(len(platforms), enemies_to_keep(len(platforms)) + max(0,(self.level-3)//2))))
 
         for i, p in enumerate(platforms):
 
@@ -2598,7 +2651,7 @@ def move_enemy(gs, i, enemy, player_hitbox, slow, now):
     cfg = ENEMY_AI[ai]
 
     reduce = min(slow, 2)
-    mult = diff()['speed']
+    mult = diff()['speed'] * (1+0.045*max(0,gs.level-1))
 
     if ai == 'sine':
 
@@ -2609,7 +2662,12 @@ def move_enemy(gs, i, enemy, player_hitbox, slow, now):
         test = enemy.copy()
         test.x = int(nx)
 
-        if nx <= 0 or nx + enemy.width >= WIDTH or test.collidelist(gs.platforms) != -1:
+        if d.get('entering'):
+            d['fx'] = nx
+            enemy.x = int(nx)
+            if enemy.left >= 0 and enemy.right <= WIDTH:
+                d['entering'] = False
+        elif nx <= 0 or nx + enemy.width >= WIDTH or test.collidelist(gs.platforms) != -1:
             d['dir'] *= -1
         else:
             d['fx'] = nx
@@ -2702,7 +2760,9 @@ def update_respawns(gs, now):
 
     for r in gs.respawning_enemies[:]:
         if now >= r['respawn_at']:
-            gs._spawn_flyer(r['kind'], r['w'], r['h'])
+            direction = r['dir']
+            rect = pygame.Rect(-r['w'] if direction>0 else WIDTH,r['base_y'],r['w'],r['h'])
+            gs._add_enemy(rect,r['kind'],'sine',dir=direction,phase=r['phase'],base_y=r['base_y'],entering=True)
             gs.respawning_enemies.remove(r)
 
 
@@ -2768,10 +2828,13 @@ def hit_enemy(gs, i, dmg, color):
             'h': e.height
         })
 
-        if kind != GROUND_ENEMY_KIND and not gs.is_boss:
+        if gs.enemy_ai.get(id(e),{}).get('ai') == 'sine' and not gs.is_boss:
             now = pygame.time.get_ticks()
             gs.respawning_enemies.append({
-                'respawn_at': now + 7000,
+                'respawn_at': now + max(2400,6500-gs.level*350),
+                'base_y': gs.enemy_ai[id(e)]['base_y'],
+                'phase': gs.enemy_ai[id(e)]['phase'],
+                'dir': gs.enemy_ai[id(e)]['dir'],
                 'kind': kind,
                 'w': e.width,
                 'h': e.height
@@ -2793,7 +2856,7 @@ def damage_boss(gs, now):
     dmg = getattr(gs, 'boss_damage', 1)
 
     gs.boss_hp -= dmg
-    gs.boss_invuln_until = now + boss_cfg()['invuln_ms']
+    gs.boss_invuln_until = now + 250
     gs.boss_flash_until = now + 250
 
     spawn_particles(
@@ -2903,7 +2966,7 @@ def update_attacks(gs, now):
 
             a['hit'].add('boss')
 
-            if now >= gs.boss_invuln_until:
+            if not gs.boss_dead and not gs.boss_dying:
                 damage_boss(gs, now)
 
             if kind == 'fire':
@@ -3835,7 +3898,7 @@ def update_boss(gs, player_hitbox):
         elif player_hitbox.colliderect(w['rect']):
             gs.alive = False
 
-    if player_hitbox.colliderect(gs.boss_rect) and now >= gs.boss_invuln_until:
+    if player_hitbox.colliderect(gs.boss_rect) and not gs.boss_dead:
 
         if (
             gs.velocity_y > 0
@@ -3846,7 +3909,7 @@ def update_boss(gs, player_hitbox):
 
             gs.boss_hp -= dmg
 
-            gs.boss_invuln_until = now + cfg['invuln_ms']
+            gs.boss_invuln_until = now + 250
 
             gs.boss_flash_until = now + 250
             spawn_particles(
@@ -3875,7 +3938,7 @@ def update_boss(gs, player_hitbox):
             else:
                 check_boss_phase(gs, now)
 
-        else:
+        elif now >= gs.boss_invuln_until:
             gs.alive = False
 
 
@@ -6694,7 +6757,7 @@ async def game():
                     play_sfx('salt')
 
                 # El terra és un límit físic, fins i tot si una hitbox el travessa.
-                if gs.velocity_y >= 0 and gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50:
+                if gs.velocity_y >= 0 and gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50 and any(p.top == HEIGHT-50 and p.left <= gs.player_x+20 < p.right for p in gs.platforms):
                     gs.player_y = HEIGHT - 50 - PLAYER_SIZE[1]
                     gs.velocity_y = 0
                     gs.jump_count = 0
@@ -6704,6 +6767,9 @@ async def game():
                 player_hitbox = get_player_hitbox(
                     gs.player_x, gs.player_y, gs.is_ducking
                 )
+
+                if gs.player_y > HEIGHT+60:
+                    gs.alive = False
 
                 magnet = player_hitbox.inflate(
                     30 * lv('imant'), 30 * lv('imant')
@@ -6851,7 +6917,12 @@ async def game():
 
                             start_boss_death(gs, pygame.time.get_ticks())
 
-                if not gs.pokeballs and not gs.is_boss:
+                if gs.alive and not gs.pokeballs and not gs.is_boss:
+                    if gs.exit_rect is None:
+                        gs.exit_rect = choose_exit(gs)
+                    if gs.exit_rect is not None and player_hitbox.colliderect(gs.exit_rect) and not gs.exit_enter_at:
+                        gs.exit_enter_at = current_time
+                if gs.exit_enter_at and gs.alive and current_time-gs.exit_enter_at >= 650:
 
                     time_taken = time.time() - gs.start_time
 
@@ -6869,7 +6940,9 @@ async def game():
                     victory_at = pygame.time.get_ticks()
                     victory_armed = False
                     play_sfx('victoria_nivell')
-                    game_state = 'victory'
+                    pending_level = gs.level+1
+                    transition_at = current_time
+                    game_state = 'level_transition'
                     continue
 
             # --- compta les morts de la partida (per a la medalla TOP) ---
@@ -6956,6 +7029,7 @@ async def game():
 
                 screen.blit(tex, (pokeball.x, pokeball.y))
 
+            draw_exit(gs, now)
             draw_dying_enemies(gs)
 
             for i, enemy in enumerate(gs.enemies):
