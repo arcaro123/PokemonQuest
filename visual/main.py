@@ -1471,7 +1471,7 @@ def _base_platforms(level):
 _last_layout = {}
 
 
-def build_platforms(level):
+def _build_platform_layout(level):
     platforms = _base_platforms(level)
     if level != BOSS_LEVEL:
         floor_y = HEIGHT - 50
@@ -1495,6 +1495,36 @@ def build_platforms(level):
             dx = (0, 24, -24, 40)[variant] * (1 if i % 2 else -1)
             p.x = max(0, min(WIDTH - p.width, p.x + dx))
     return platforms
+
+
+def hud_reserved_rects():
+    # Reserva també les barres opcionals i el comptador de combo.
+    return (pygame.Rect(0, 0, 310, 270),
+            pygame.Rect(WIDTH-270, 0, 270, 145),
+            pygame.Rect(310, 0, WIDTH-580, 100))
+
+
+def build_platforms(level):
+    layout = _build_platform_layout(level)
+    if level == BOSS_LEVEL:
+        return layout
+    result = []
+    for p in layout:
+        p = p.copy()
+        p.clamp_ip(pygame.Rect(0, 0, WIDTH, HEIGHT)) if p.width <= WIDTH else None
+        if p.top < HEIGHT-50:
+            # Deixa espai també per a una Poké Ball sobre la plataforma.
+            footprint = pygame.Rect(p.x, p.y-POKEBALL_SIZE-24, p.width, p.height+POKEBALL_SIZE+24)
+            for zone in hud_reserved_rects():
+                if footprint.colliderect(zone):
+                    p.top = max(p.top, zone.bottom+POKEBALL_SIZE+24)
+                    footprint.y = p.y-POKEBALL_SIZE-24
+            if p.bottom > HEIGHT-65:
+                continue
+            if any(p.colliderect(q) for q in result):
+                continue
+        result.append(p)
+    return result
 
 
 class GameState:
@@ -1780,49 +1810,27 @@ class GameState:
         self._add_enemy(rect, GROUND_ENEMY_KIND, 'ground_chaser', bounds=(left, right))
 
     def generate_pokeballs(self, num_pokeballs):
-
-        pokeballs = []
-
-        for _ in range(num_pokeballs):
-
-            attempts = 0
-
-            while attempts < 100:
-
-                pokeball_x = random.randint(100, WIDTH - 100)
-
-                pokeball_y = random.choice(
-                    [p.top - POKEBALL_SIZE - 12 for p in self.platforms]
-                )
-
-                new_pokeball = pygame.Rect(pokeball_x, pokeball_y, POKEBALL_SIZE, POKEBALL_SIZE)
-
-                too_close = False
-
-                for existing in pokeballs:
-                    distance = (
-                        (new_pokeball.x - existing.x) ** 2
-                        + (new_pokeball.y - existing.y) ** 2
-                    ) ** 0.5
-                    if distance < MIN_POKEBALL_DISTANCE:
-                        too_close = True
-                        break
-
-                if too_close:
-                    attempts += 1
+        # Candidats recolzats en terreny visible, mai tapats pel HUD.
+        candidates = []
+        for p in self.platforms:
+            y = p.top - POKEBALL_SIZE - 12
+            lo, hi = max(12, p.left+8), min(WIDTH-POKEBALL_SIZE-12, p.right-POKEBALL_SIZE-8)
+            for x in range(lo, hi+1, 24):
+                ball = pygame.Rect(x, y, POKEBALL_SIZE, POKEBALL_SIZE)
+                if ball.top < 0 or any(ball.colliderect(z) for z in hud_reserved_rects()):
                     continue
-
-                if all(
-                    not new_pokeball.colliderect(p) for p in self.platforms
-                ) and all(
-                    not new_pokeball.colliderect(e) for e in self.enemies
-                ):
-                    pokeballs.append(new_pokeball)
-                    break
-
-                attempts += 1
-
-        return pokeballs
+                if any(ball.colliderect(q) for q in self.platforms + self.enemies):
+                    continue
+                candidates.append(ball)
+        random.shuffle(candidates)
+        balls = []
+        for spacing in (MIN_POKEBALL_DISTANCE, 48, POKEBALL_SIZE+4):
+            for ball in candidates:
+                if all((ball.centerx-b.centerx)**2+(ball.centery-b.centery)**2 >= spacing**2 for b in balls):
+                    balls.append(ball)
+                    if len(balls) >= num_pokeballs:
+                        return balls
+        return balls
 
     def reset(self, level=None, keep_boss_hp=False):
 
@@ -5241,7 +5249,7 @@ def show_A():
     cards = [
         ('01  MOVIMENT', ['A / D  o  fletxes esquerra / dreta', 'W / Espai / fletxa amunt: salt', 'S / fletxa avall: ajupir-se']),
         ('02  COMBAT', ['X / J: atac desbloquejable', 'C / K: habilitat especial', 'Salta sobre els enemics']),
-        ('03  RATOLÍ', ['Mantén premut Esquerra o Dreta', 'Clica Salt, Atac o Especial', 'Canvi i Pausa a la barra inferior']),
+        ('03  CONTROLS', ['Durant el nivell: només teclat', 'Fletxes o WASD per moure’t', 'Ratolí disponible als menús']),
         ('04  PROGRÉS', ['Recull Poké Balls per guanyar punts', 'Millora habilitats al santuari', 'TAB: canviar Pokémon · ESC: pausa']),
     ]
     for i, (heading, lines) in enumerate(cards):
@@ -6482,8 +6490,6 @@ async def game():
 
             pause_requested = False
             mouse_held = None
-            if mouse_mode and pygame.mouse.get_pressed()[0]:
-                mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(pygame.mouse.get_pos())), None)
 
             nom = player_char.nom
 
@@ -6503,19 +6509,6 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
-
-                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and gs.alive:
-                    mouse_mode = True
-                    mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(event.pos)), None)
-                    mouse_keys = {'Salt': pygame.K_SPACE, 'Atac': pygame.K_x,
-                                  'Especial': pygame.K_c, 'Canvi': pygame.K_TAB,
-                                  'Pausa': pygame.K_p}
-                    if mouse_held in mouse_keys:
-                        event = pygame.event.Event(pygame.KEYDOWN, key=mouse_keys[mouse_held])
-                elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-                    mouse_held = None
-                elif event.type == pygame.KEYDOWN:
-                    mouse_mode = False
 
                 if event.type == pygame.KEYDOWN:
 
@@ -7191,8 +7184,6 @@ async def game():
             if gs.is_boss and gs.boss_dying:
                 draw_boss_death_overlay(gs, pygame.time.get_ticks())
 
-            if gs.alive:
-                draw_mouse_controls()
             draw_fade_in()
 
             pygame.display.flip()
