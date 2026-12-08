@@ -2307,7 +2307,7 @@ def enemy_hitbox_size(kind):
 def get_player_hitbox(x, y, ducking):
 
     if ducking:
-        return pygame.Rect(x + 10, y + 10, 20, 10)
+        return pygame.Rect(x + 10, y + PLAYER_SIZE[1] - 15, 20, 10)
 
     s = ability_level(ACTIVE['nom'], 'cos_agil') * 2
 
@@ -5247,7 +5247,7 @@ def show_A():
             ('i derrotar el boss final', WHITE),
             ('Moviment = A,D i fletxes esquerra/dreta', WHITE),
             ('Saltar = W, espai i fletxa amunt', WHITE),
-            ('Ajupir = fletxa avall', WHITE),
+            ('Ajupir = S o fletxa avall', WHITE),
             ('Atac = X o J (es desbloqueja a la botiga)', WHITE),
             ('Especial = C o K (cada personatge té el seu)', WHITE),
             ('Salta a sobre d\'un enemic per matar-lo', WHITE),
@@ -6528,10 +6528,10 @@ async def game():
 
                     gs.player_x += speed
 
-                if keys[pygame.K_DOWN]:
+                if keys[pygame.K_DOWN] or keys[pygame.K_s]:
                     pokemon_state = "ajupit"
 
-                gs.is_ducking = keys[pygame.K_DOWN]
+                gs.is_ducking = keys[pygame.K_DOWN] or keys[pygame.K_s]
 
                 if keys[pygame.K_a] and gs.player_x > 0:
 
@@ -6547,52 +6547,39 @@ async def game():
 
                     gs.player_x += speed
 
-                next_y = gs.player_y + gs.velocity_y
+                if gs.is_ducking:
+                    pokemon_state = "ajupit"
 
-                player_hitbox = get_player_hitbox(
-                    gs.player_x, next_y, gs.is_ducking
-                )
-
+                # El cos físic conserva els peus en la mateixa posició
+                # independentment de la postura i de les habilitats.
+                old_y = gs.player_y
+                next_y = old_y + gs.velocity_y
                 on_ground = False
-
-                if not (gs.is_ducking and gs.velocity_y > 0):
-
-                    for platform_index, platform in enumerate(gs.platforms):
-
-                        if (
-                            gs.is_boss
-                            and platform_index > 0
-                            and gs.boss_platform_event != "active"
-                        ):
-                            continue
-
-                        if player_hitbox.colliderect(platform):
-
-                            if gs.velocity_y > 0:
-
-                                gs.player_y = platform.top - (
-                                    PLAYER_SIZE_DUCKING[1]
-                                    if gs.is_ducking
-                                    else PLAYER_SIZE[1]
-                                )
-
-                                gs.velocity_y = 6
-                                gs.jump_count = 0
-
-                                on_ground = True
-
-                            elif gs.velocity_y < 0:
-
-                                gs.player_y = platform.bottom
-                                gs.velocity_y = 0
-
-                            break
-
+                active_platforms = [
+                    p for i, p in enumerate(gs.platforms)
+                    if not (gs.is_boss and i > 0 and gs.boss_platform_event != "active")
+                    and gs.player_x + PLAYER_SIZE[0] - 5 > p.left
+                    and gs.player_x + 5 < p.right
+                ]
+                if gs.velocity_y >= 0:
+                    old_feet = old_y + PLAYER_SIZE[1]
+                    next_feet = next_y + PLAYER_SIZE[1]
+                    landings = [p for p in active_platforms
+                                if old_feet <= p.top <= next_feet]
+                    if landings:
+                        next_y = min(p.top for p in landings) - PLAYER_SIZE[1]
+                        gs.velocity_y = 0
+                        gs.jump_count = 0
+                        on_ground = True
+                else:
+                    ceilings = [p for p in active_platforms
+                                if next_y <= p.bottom <= old_y]
+                    if ceilings:
+                        next_y = max(p.bottom for p in ceilings)
+                        gs.velocity_y = 0
+                gs.player_y = next_y
                 if not on_ground:
-
                     gs.velocity_y = min(gs.velocity_y + GRAVITY, max_fall)
-
-                    gs.player_y = next_y
 
                 feet_cx = gs.player_x + PLAYER_SIZE[0] // 2
                 feet_y = gs.player_y + PLAYER_SIZE[1]
@@ -6622,7 +6609,7 @@ async def game():
                     play_sfx('salt')
 
                 # El terra és un límit físic, fins i tot si una hitbox el travessa.
-                if gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50:
+                if gs.velocity_y >= 0 and gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50:
                     gs.player_y = HEIGHT - 50 - PLAYER_SIZE[1]
                     gs.velocity_y = 0
                     gs.jump_count = 0
