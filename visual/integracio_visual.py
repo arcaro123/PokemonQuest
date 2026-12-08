@@ -210,7 +210,46 @@ def install(g):
                 for x in range(9,p.width-8,37):pg.draw.line(out,tint,(x,8),(x+3,p.height-4),2)
             if len(terrain_cache)>128:terrain_cache.clear()
             terrain_cache[key]=out
-        screen.blit(terrain_cache[key],p.topleft)
+        roof_surface=terrain_cache[key]
+        # Una estructura puntual per escenari: sostre transitable i façana
+        # decorativa darrere del personatge. No afegeix col·lisions laterals.
+        supports=[q for q in candidates if 0 <= q.left and q.right <= W and 90 <= H-50-q.bottom <= 330]
+        chosen=min(supports,key=lambda q:(q.top*-1,q.x)) if supports else None
+        if not gs.is_boss and gs.level>=3 and chosen is not None and p==chosen:
+            body_h=H-50-p.bottom
+            inset=min(14,p.width//8)
+            body_w=p.width-2*inset
+            skey=('structure',region,body_w,body_h)
+            if skey not in terrain_cache:
+                wall=pg.Surface((body_w,body_h),pg.SRCALPHA)
+                dark,mid,light=(
+                    ((40,59,46),(65,83,60),(110,121,73)),
+                    ((62,66,65),(99,108,103),(155,153,119)),
+                    ((39,35,55),(69,61,88),(119,100,157)),
+                    ((53,74,89),(86,112,129),(157,191,201)),
+                    ((62,42,42),(99,58,49),(153,86,52)),
+                    ((57,52,53),(99,89,76),(160,143,105)),
+                )[region]
+                wall.fill((*dark,230))
+                for yy in range(0,body_h,24):
+                    offset=22 if yy//24%2 else 0
+                    pg.draw.line(wall,mid,(0,yy),(body_w,yy),2)
+                    for xx in range(offset,body_w,44):
+                        pg.draw.line(wall,mid,(xx,yy),(xx,min(body_h,yy+24)),1)
+                # Finestrals / arcs foscos amb motllures adaptades al bioma.
+                arch_w=min(44,max(22,body_w//5))
+                arch_h=min(body_h-12,80)
+                if arch_h>25:
+                    for cx in range(body_w//4,body_w, max(65,body_w//2)):
+                        rr=pg.Rect(cx-arch_w//2,body_h-arch_h,arch_w,arch_h)
+                        pg.draw.rect(wall,dark,rr,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
+                        pg.draw.rect(wall,light,rr,2,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
+                for xx in (2,body_w-8):
+                    pg.draw.rect(wall,mid,(xx,0,6,body_h))
+                if len(terrain_cache)>128:terrain_cache.clear()
+                terrain_cache[skey]=wall
+            screen.blit(terrain_cache[skey],(p.x+inset,p.bottom))
+        screen.blit(roof_surface,p.topleft)
     g['visual_platform']=terrain
     def loading(msg,step):
         screen.blit(image('menu.jpg'),(0,0));panel((W//2-320,H//2-108,640,216),True,235)
