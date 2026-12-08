@@ -1554,6 +1554,38 @@ def choose_exit(gs):
     return max(options, key=lambda d:abs(d.centerx-(gs.player_x+20))) if options else None
 
 
+def update_sky_hazards(gs, now, player_hitbox):
+    if gs.is_boss or gs.level < 4 or gs.exit_enter_at:
+        return
+    if now >= gs.sky_next:
+        x = random.randint(330, WIDTH-310)
+        gs.sky_hazards.append({'x':x,'y':-28.0,'fall_at':now+1100})
+        gs.sky_next = now + max(3900, 10500-gs.level*560)
+    for h in gs.sky_hazards[:]:
+        if now < h['fall_at']:
+            continue
+        h['y'] += 3.8+gs.level*.32
+        rect = pygame.Rect(h['x']-12,int(h['y']),24,28)
+        if rect.colliderect(player_hitbox):
+            gs.alive = False
+            gs.sky_hazards.remove(h)
+        elif rect.top > HEIGHT or any(rect.colliderect(p) for p in gs.platforms):
+            gs.sky_hazards.remove(h)
+            spawn_particles(rect.centerx,rect.bottom,(180,155,105),6,life=240)
+
+
+def draw_sky_hazards(gs, now):
+    for h in gs.sky_hazards:
+        x = h['x']
+        if now < h['fall_at']:
+            if (now//140)%2:
+                pygame.draw.polygon(screen,(247,196,91),[(x-12,112),(x+12,112),(x,130)])
+            continue
+        y=int(h['y'])
+        pygame.draw.polygon(screen,(150,130,114),[(x-12,y+9),(x-4,y),(x+10,y+5),(x+12,y+21),(x,y+28),(x-11,y+20)])
+        pygame.draw.line(screen,(238,200,139),(x-4,y+2),(x+8,y+7),3)
+
+
 def draw_exit(gs, now):
     door = gs.exit_rect
     if door is None:
@@ -6552,6 +6584,9 @@ async def game():
         elif game_state == 'playing':
 
             pause_requested = False
+            if gs.exit_enter_at:
+                # Acosta el personatge al centre de la porta durant l'animació.
+                gs.player_x += (gs.exit_rect.centerx-20-gs.player_x)*0.18
             mouse_held = None
 
             nom = player_char.nom
@@ -6572,6 +6607,9 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if gs.exit_enter_at:
+                    continue
 
                 if event.type == pygame.KEYDOWN:
 
@@ -6677,8 +6715,8 @@ async def game():
 
             if gs.alive:
 
-                left = keys[pygame.K_LEFT] or keys[pygame.K_a] or mouse_held == 'Esq.'
-                right = keys[pygame.K_RIGHT] or keys[pygame.K_d] or mouse_held == 'Dreta'
+                left = not gs.exit_enter_at and (keys[pygame.K_LEFT] or keys[pygame.K_a])
+                right = not gs.exit_enter_at and (keys[pygame.K_RIGHT] or keys[pygame.K_d])
                 if left and not right and gs.player_x > 0:
 
                     pokemon_state = "camina"
@@ -6696,7 +6734,7 @@ async def game():
                 if keys[pygame.K_DOWN] or keys[pygame.K_s] or mouse_held == 'Ajup':
                     pokemon_state = "ajupit"
 
-                gs.is_ducking = keys[pygame.K_DOWN] or keys[pygame.K_s] or mouse_held == 'Ajup'
+                gs.is_ducking = not gs.exit_enter_at and (keys[pygame.K_DOWN] or keys[pygame.K_s])
 
                 gs.player_x = max(0, min(WIDTH - PLAYER_SIZE[0], gs.player_x))
 
@@ -6858,6 +6896,7 @@ async def game():
 
                 update_dying_enemies(gs)
                 update_respawns(gs, current_time)
+                update_sky_hazards(gs,current_time,player_hitbox)
                 update_attacks(gs, pygame.time.get_ticks())
 
                 if gs.is_boss:
@@ -6917,6 +6956,8 @@ async def game():
 
                             start_boss_death(gs, pygame.time.get_ticks())
 
+                if gs.exit_enter_at:
+                    gs.alive = True
                 if gs.alive and not gs.pokeballs and not gs.is_boss:
                     if gs.exit_rect is None:
                         gs.exit_rect = choose_exit(gs)
@@ -7028,6 +7069,7 @@ async def game():
 
                 screen.blit(tex, (pokeball.x, pokeball.y))
 
+            draw_sky_hazards(gs, now)
             draw_exit(gs, now)
             draw_dying_enemies(gs)
 
