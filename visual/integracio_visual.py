@@ -213,7 +213,7 @@ def install(g):
         roof_surface=terrain_cache[key]
         # Una estructura puntual per escenari: sostre transitable i façana
         # decorativa darrere del personatge. No afegeix col·lisions laterals.
-        supports=[q for q in candidates if 0 <= q.left and q.right <= W and 90 <= H-50-q.bottom <= 330]
+        supports=[q for q in candidates if 0 <= q.left and q.right <= W and 90 <= H-50-q.bottom <= 250 and any(f.top==H-50 and f.left<=q.left+14 and f.right>=q.right-14 for f in gs.platforms)]
         chosen=min(supports,key=lambda q:(q.top*-1,q.x)) if supports else None
         if not gs.is_boss and gs.level>=3 and chosen is not None and p==chosen:
             body_h=H-50-p.bottom
@@ -249,7 +249,20 @@ def install(g):
                 if len(terrain_cache)>128:terrain_cache.clear()
                 terrain_cache[skey]=wall
             screen.blit(terrain_cache[skey],(p.x+inset,p.bottom))
-        screen.blit(roof_surface,p.topleft)
+        if p.height<50 and p.top< H-300 and region in (1,3) and p!=chosen:
+            ck=('cloud',region,p.width,p.height)
+            if ck not in terrain_cache:
+                cloud=pg.Surface((p.width,p.height+22),pg.SRCALPHA)
+                shade=(146,169,189) if region==3 else (175,194,207)
+                light=(225,239,247)
+                for x in range(10,p.width-5,24):
+                    pg.draw.ellipse(cloud,shade,(max(0,x-19),9,38,34))
+                    pg.draw.ellipse(cloud,light,(max(0,x-18),2+(x//24%3)*3,36,29))
+                pg.draw.rect(cloud,light,(5,0,max(1,p.width-10),7),border_radius=3)
+                terrain_cache[ck]=cloud
+            screen.blit(terrain_cache[ck],p.topleft)
+        else:
+            screen.blit(roof_surface,p.topleft)
     g['visual_platform']=terrain
     def loading(msg,step):
         screen.blit(image('menu.jpg'),(0,0));panel((W//2-320,H//2-108,640,216),True,235)
