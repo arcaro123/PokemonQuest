@@ -38,8 +38,31 @@ def install(g):
     def draw_flyer(kind,enemy,flip,now):
         frames=enemy_anim[kind];im=frames[(now//105)%len(frames)][int(flip)]
         g['visual_entity_blit'](im,enemy.topleft)
+    def arena_detail(gs,now):
+        phase=max(1,min(4,gs.boss_phase))
+        key=('arena_detail',phase)
+        def build():
+            layer=pg.Surface((W,H),pg.SRCALPHA)
+            # Broken columns at the edges frame the arena without hiding its centre.
+            for x in (34,W-82):
+                pg.draw.polygon(layer,(35,30,58,200),[(x,H-50),(x+8,270),(x+38,252),(x+45,H-50)])
+                for y in range(310,H-65,44):
+                    pg.draw.line(layer,(94,72,126,180),(x+9,y),(x+39,y),3)
+            for x in range(105,W-80,105):
+                y=H-66
+                pg.draw.lines(layer,(130+phase*20,80,195,180),True,[(x,y-8),(x+7,y),(x,y+8),(x-7,y)],2)
+            return layer
+        screen.blit(cache_art(key,build),(0,0))
+        color=(150+phase*20,80+phase*9,235)
+        for i in range(7):
+            x=W//2+(i-3)*64
+            y=H-57
+            k=2+int((1+math.sin(now/260+i))*1.5)
+            pg.draw.rect(screen,color,(x-k,y-k,k*2,k*2))
     def decoration(gs,now):
-        if gs.is_boss:return
+        if gs.is_boss:
+            arena_detail(gs,now)
+            return
         region=min(5,max(0,(gs.level-1)//2))
         for p in gs.platforms:
             if p.width<64:continue
@@ -142,7 +165,7 @@ def install(g):
         r=medal_button();panel(r,r.collidepoint(mouse) or keyboard_focus==len(menu_buttons()));g['draw_medal'](screen,r.centerx,r.centery,38,'normal',True,True,pg.time.get_ticks());text(f"{g['count_medals']()}/{g['MEDALS_TOTAL']}",r.centerx,r.y-24,18,gold,True,True)
         if has_run:text('R  ·  Nova partida',58,635,18,ink)
         if g['MUTED']['on']:text('So desactivat',58,660,16,ink)
-        text('EDICIÓ VISUAL · PROVES',W-280,16,15,ink);pg.display.flip()
+        text('EDICIÓ VISUAL',W-180,16,15,ink);pg.display.flip()
     def cards_for(indices,slots=6):
         w=150; gap=12; n=slots
         start=(W-(n*w+(n-1)*gap))//2
@@ -183,7 +206,10 @@ def install(g):
         ornament(pg.Rect(12,12,285,107),kind='titol');ornament(pg.Rect(W-254,12,242,107),kind='titol')
         im=display_sprite(selected);k=min(50/im.get_width(),61/im.get_height());im=pg.transform.scale(im,(round(im.get_width()*k),round(im.get_height()*k)));screen.blit(im,(26,28));text(display_name(selected),88,24,27,ink,True);text(g['diff']()['nom'],88,57,18,dim);text('Vides extra: '+str(gs.extra_lives),88,81,18,dim)
         region=min(5,max(0,(gs.level-1)//2))
-        if not gs.is_boss:
+        if gs.is_boss:
+            text('SANTUARI DISTORSIONAT',W//2,18,22,ink,True,True)
+            text(f'Giratina · Fase {gs.boss_phase}',W//2,47,18,(207,164,246),True,True)
+        else:
             text(REGIONS[region],W//2,19,24,ink,True,True);text(f'Nivell {gs.level}',W//2,48,18,ink,False,True)
         text(f'{shown_time:.1f} s',W-236,24,21,ink,True)
         if not gs.is_boss:text(f'Poké Balls: {gs.collected_pokeballs}/{gs.total_pokeballs}',W-236,52,22,aqua,True);text(f'Punts: {g["SAVE"]["points"]} (+{gs.level_points})',W-236,83,18,gold)
@@ -195,7 +221,9 @@ def install(g):
         if sid and g['ability_level'](nom,sid)>0:
             panel((12,183,285,40),False,212);text('ESPECIAL',25,192,15,dim,True);g['draw_cd_bar'](113,200,165,7,1-max(0,gs.special_ready_at-now)/max(1,gs.special_cd_total),gold)
         if gs.combo>=2 and now-gs.last_pickup_at<=g['COMBO_WINDOW_MS']:text(f'COMBO ×{gs.combo}',24,232,24,gold,True)
-        if not gs.is_boss and g['RUN']['deaths']==0:text('Recompensa sense morts',W//2,73,16,gold,False,True)
+        if not gs.is_boss:
+            if gs.exit_rect is not None:text('Portal obert · busca la sortida',W//2,73,16,aqua,True,True)
+            elif g['RUN']['deaths']==0:text('Recompensa sense morts',W//2,73,16,gold,False,True)
     g.update(load_textures=load,imprimir_pantalla_fons=bg,draw_ambient=ambient,show_start_menu=menu,get_menu_buttons=menu_buttons,get_medals_button=medal_button,show_character_select=selection,get_select_card_rects=select_cards,show_death_character_select=death_selection,get_death_select_card_rects=death_cards,visual_hud=hud,visual_pose=player_pose,visual_flyer=draw_flyer,visual_decoration=decoration,YELLOW=gold,GOLD=gold)
 
     # V1/V2: continuous, seeded pixel-art silhouettes rather than tiled strips.
@@ -462,7 +490,16 @@ def install(g):
             bh=H-50-p.bottom; bw=p.width-20
             skey=('support',region,bw,bh,seed)
             screen.blit(cache_art(skey,lambda:structure_piece(region,bw,bh,seed)),(p.x+10,p.bottom))
-        if p.height<50 and p.top<H-300 and region in (1,3) and p!=chosen:
+        if gs.is_boss:
+            key=('boss_terrain',p.width,p.height,seed)
+            def boss_piece():
+                im=terrain_piece(5,p.width,p.height,seed,p.top>=H-50)
+                for x in range(16,p.width-8,43):
+                    y=min(p.height-5,10)
+                    pg.draw.lines(im,(167,104,224),True,[(x,y-3),(x+4,y),(x,y+3),(x-4,y)],1)
+                return im
+            screen.blit(cache_art(key,boss_piece),p.topleft)
+        elif p.height<50 and p.top<H-300 and region in (1,3) and p!=chosen:
             ck=('cloud',region,p.width,p.height,seed)
             screen.blit(cache_art(ck,lambda:cloud_art(region,p.width,p.height,seed)),p.topleft)
         else:
@@ -544,10 +581,10 @@ def install_contrast(g):
         out=pg.Surface((w+6,h+6),pg.SRCALPHA)
         for dx in range(-3,4):
             for dy in range(-3,4):
-                if dx*dx+dy*dy<=9:out.blit(pale,(3+dx,3+dy))
+                if dx*dx+dy*dy<=4:out.blit(pale,(3+dx,3+dy))
         for dx in range(-2,3):
             for dy in range(-2,3):
-                if dx*dx+dy*dy<=4:out.blit(dark,(3+dx,3+dy))
+                if dx*dx+dy*dy<=1:out.blit(dark,(3+dx,3+dy))
         out.blit(im,(3,3));cache[key]=(im,out)
         if len(cache)>128:cache.popitem(last=False)
         return out
