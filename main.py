@@ -5228,47 +5228,37 @@ def show_credits():
 
 def show_A():
 
-    screen.fill(C4)
-
     imprimir_pantalla_fons('assets/fondo12.png')
+    shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    shade.fill((9, 17, 30, 185))
+    screen.blit(shade, (0, 0))
 
-    font = _font(28)
+    def label(value, x, y, size=24, color=WHITE):
+        screen.blit(_font(size, True).render(value, True, color), (x, y))
 
-    draw_centered_lines(
-        [
-            ('Ajuda', WHITE),
-            ('Objectiu del joc: aconseguir les 8', WHITE),
-            ('pokeballs de tots els nivells', WHITE),
-            ('i derrotar el boss final', WHITE),
-            ('Moviment = A,D i fletxes esquerra/dreta', WHITE),
-            ('Saltar = W, espai i fletxa amunt', WHITE),
-            ('Ajupir = S o fletxa avall', WHITE),
-            ('Atac = X o J (es desbloqueja a la botiga)', WHITE),
-            ('Especial = C o K (cada personatge té el seu)', WHITE),
-            ('Salta a sobre d\'un enemic per matar-lo', WHITE),
-            ('Pokeballs seguides = COMBO (+1 punt a partir de x3)', WHITE),
-            ('Pausa = P o ESC', WHITE),
-            ('Silenci = N', WHITE),
-            ('Canviar de personatge = 1, 2, 3 o TAB', WHITE),
-            ('En completar un nivell: botons amb el ratolí', WHITE),
-            ('Dificultat: en prémer JUGAR (o D al menú)', WHITE),
-            ('Medalles: icona de baix a la dreta del menú (o M)', WHITE),
-            ('Hi ha doble salt', WHITE),
-            ('Tocar un enemic de costat = mort', WHITE),
-            ('Pokeball petita = 1 punt, Ultraball = 2 punts', WHITE),
-            ('Gasta els punts a la BOTIGA del menú', WHITE),
-        ],
-        font,
-        14,
-        33
-    )
-
+    label('COM JUGAR', 48, 30, 42, GOLD)
+    label('Recull les Poké Balls de cada nivell i derrota Giratina.', 48, 94, 24)
+    cards = [
+        ('01  MOVIMENT', ['A / D  o  fletxes esquerra / dreta', 'W / Espai / fletxa amunt: salt', 'S / fletxa avall: ajupir-se']),
+        ('02  COMBAT', ['X / J: atac desbloquejable', 'C / K: habilitat especial', 'Salta sobre els enemics']),
+        ('03  RATOLÍ', ['Mantén premut Esquerra o Dreta', 'Clica Salt, Atac o Especial', 'Canvi i Pausa a la barra inferior']),
+        ('04  PROGRÉS', ['Recull Poké Balls per guanyar punts', 'Millora habilitats al santuari', 'TAB: canviar Pokémon · ESC: pausa']),
+    ]
+    for i, (heading, lines) in enumerate(cards):
+        x, y = 48 + (i % 2) * 472, 148 + (i // 2) * 202
+        rect = pygame.Rect(x, y, 456, 182)
+        pygame.draw.rect(screen, (24, 35, 51), rect, border_radius=10)
+        pygame.draw.rect(screen, GOLD, rect, 2, border_radius=10)
+        label(heading, x + 17, y + 15, 25, GOLD)
+        for j, line in enumerate(lines):
+            label(line, x + 17, y + 58 + j * 34, 20)
+    back = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 85, 300, 52)
+    pygame.draw.rect(screen, (38, 48, 65), back, border_radius=7)
+    pygame.draw.rect(screen, GOLD, back, 2, border_radius=7)
+    caption = _font(23, True).render('TORNAR  ·  ESC / ENTER', True, WHITE)
+    screen.blit(caption, caption.get_rect(center=back.center))
     pygame.display.flip()
 
-
-# ---------------------------------------------------------------
-# NIVELL COMPLETAT: NOMÉS ES POT CONTINUAR AMB BOTONS (RATOLÍ)
-# ---------------------------------------------------------------
 
 def shop_mouse_key(pos, char_index):
     n = len(CHARACTERS)
