@@ -39,18 +39,24 @@ def install(g):
         frames=enemy_anim[kind];im=frames[(now//105)%len(frames)][int(flip)]
         g['visual_entity_blit'](im,enemy.topleft)
     def decoration(gs,now):
-        # Decorative only; never generates collisions, objects or random gameplay state.
-        region=min(5,max(0,(gs.level-1)//2))
         if gs.is_boss:return
-        names=('decor_fulles.png','decor_flors.png','decor_cristall.png','decor_cristall.png','decor_cristall.png','decor_estendard.png')
-        name=names[region]
-        if name not in tiles:
-            im=image(name);h=22 if region in (0,1) else 30;tiles[name]=pg.transform.scale(im,(max(1,round(im.get_width()*h/im.get_height())),h))
-        im=tiles[name]
-        for i,p in enumerate(gs.platforms):
-            if p.width<150 or (i+gs.level)%3:continue
-            x=p.centerx
-            if 150<x<W-12:screen.blit(im,(x,p.top-im.get_height()+2))
+        region=min(5,max(0,(gs.level-1)//2))
+        for p in gs.platforms:
+            if p.width<64:continue
+            seed=gs.level*997+p.x*71+p.y*131
+            rng=art_random.Random(seed)
+            slots=list(range(max(20,p.left+20),min(W-20,p.right-20),65))
+            rng.shuffle(slots)
+            for x in slots[:min(5,max(1,p.width//90))]:
+                size=rng.choice((16,22,28,34))
+                variant=rng.randrange(3)
+                rect=pg.Rect(x-size//2,p.top-size,size,size)
+                if any(rect.colliderect(z) for z in g['hud_reserved_rects']()):continue
+                if any(rect.inflate(12,6).colliderect(ball) for ball in gs.pokeballs):continue
+                if gs.exit_rect is not None and rect.inflate(16,8).colliderect(gs.exit_rect):continue
+                if any(rect.colliderect(q) for q in gs.platforms if q is not p):continue
+                key=('decor',region,size,variant)
+                screen.blit(cache_art(key,lambda:decor_piece(region,size,variant)),rect.topleft)
     def load():
         import copy
         yield from old_load()
@@ -213,6 +219,70 @@ def install(g):
         return terrain_cache[key]
     def pixel_scale(im,size):
         return pg.transform.scale(im,size)
+    def decor_piece(region,size,variant):
+        n=size//2; im=pg.Surface((n,n),pg.SRCALPHA)
+        dark,mid,rock,cap,accent=palettes[region]
+        rng=art_random.Random(region*123+variant*17+size)
+        if region in (2,3):
+            for x in (n//4,n//2,3*n//4):
+                h=rng.randint(max(3,n//3),n-2); w=max(2,n//6)
+                pts=[(x-w,n-2),(x-w,n-h+3),(x,n-h),(x+w,n-h+4),(x+w,n-2)]
+                pg.draw.polygon(im,mid,pts)
+                pg.draw.polygon(im,cap,[(x,n-h),(x+w,n-h+4),(x+w,n-2),(x,n-3)])
+                pg.draw.line(im,accent,(x,n-h+1),(x,n-4),1)
+        elif region==0:
+            for x in (n//4,n//2,3*n//4):
+                h=rng.randint(3,max(3,n-3))
+                pg.draw.line(im,rock,(x,n-2),(x,n-h),2)
+                pg.draw.polygon(im,cap,[(x-3,n-h+2),(x,n-h-2),(x+3,n-h+2)])
+        elif region==1:
+            for x in (n//3,2*n//3):
+                pg.draw.lines(im,rock,False,[(x,n-2),(x,n//2),(x-3,3)],2)
+                pg.draw.line(im,accent,(x,n//2),(x+3,n//3),2)
+        elif region==4:
+            pg.draw.polygon(im,dark,[(1,n-2),(3,n//2),(n//2,2),(n-2,n//2),(n-1,n-2)])
+            pg.draw.lines(im,accent,False,[(n//2,3),(n//2-2,n//2),(n//2+2,n-3)],1)
+        else:
+            pg.draw.polygon(im,mid,[(2,n-2),(3,n//3),(n-4,2),(n-2,n-2)])
+            pg.draw.line(im,cap,(4,n//3),(n-5,n//3),2)
+            pg.draw.line(im,accent,(n//2,5),(n//2,n-4),1)
+        return pixel_scale(im,(size,size))
+    def hazard_piece(region):
+        im=pg.Surface((12,14),pg.SRCALPHA)
+        dark,mid,rock,cap,accent=palettes[region]
+        if region==0:
+            pg.draw.ellipse(im,mid,(2,4,8,9))
+            pg.draw.polygon(im,cap,[(1,5),(3,2),(9,2),(11,5)])
+            pg.draw.line(im,accent,(6,0),(6,3),1)
+        elif region in (2,3):
+            pg.draw.polygon(im,mid,[(1,3),(6,0),(11,4),(8,9),(5,13),(2,8)])
+            pg.draw.polygon(im,cap,[(6,0),(11,4),(5,13),(6,5)])
+            pg.draw.line(im,accent,(6,1),(3,5),1)
+        else:
+            pg.draw.polygon(im,dark,[(1,4),(4,1),(9,2),(11,7),(8,12),(3,13),(0,8)])
+            pg.draw.polygon(im,rock,[(1,4),(4,1),(9,2),(8,6),(3,7)])
+            pg.draw.lines(im,accent if region==4 else cap,False,[(4,2),(6,5),(4,8),(7,11)],1)
+        return pixel_scale(im,(24,28))
+    def draw_regional_hazards(gs,now):
+        region=min(5,max(0,(gs.level-1)//2))
+        dark,mid,rock,cap,accent=palettes[region]
+        sprite=cache_art(('hazard',region),lambda:hazard_piece(region))
+        for h in gs.sky_hazards:
+            x=h['x']; y=int(h['y'])
+            surfaces=[p.top for p in gs.platforms if p.left<=x<p.right and p.top>=max(0,y)]
+            impact=min(surfaces) if surfaces else H-1
+            if now<h['fall_at']:
+                alpha=int(110+75*(1+math.sin(now/95))/2)
+                mark=pg.Surface((36,10),pg.SRCALPHA)
+                pg.draw.ellipse(mark,(*gold,alpha),(0,0,36,9),2)
+                screen.blit(mark,(x-18,impact-6))
+                pg.draw.polygon(screen,gold,[(x-7,112),(x+7,112),(x,124)])
+            else:
+                for j in range(3):
+                    yy=y-6-j*7
+                    if yy>=0:pg.draw.rect(screen,accent if j==0 else rock,(x-2+j,yy,3,4))
+                screen.blit(sprite,(x-12,y))
+    g['draw_sky_hazards']=draw_regional_hazards
     def terrain_piece(region,width,height,seed,ground):
         rng=art_random.Random(seed)
         w,h=max(2,(width+1)//2),max(2,(height+1)//2)
