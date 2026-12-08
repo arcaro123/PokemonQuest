@@ -1504,38 +1504,42 @@ def hud_reserved_rects():
             pygame.Rect(310, 0, WIDTH-580, 100))
 
 
+# V7: handcrafted routes, with bounded variations and a reachable central spine.
+REGIONAL_ROUTES = {
+    1: ((195,540,220),(465,450,230),(715,540,200)),
+    2: ((130,550,210),(375,450,230),(660,350,230),(360,290,230)),
+    3: ((170,555,200),(400,455,225),(690,350,210),(365,245,230)),
+    4: ((90,550,215),(340,460,210),(625,365,220),(390,260,220)),
+    5: ((125,555,220),(385,465,205),(660,370,210),(400,270,205),(345,170,170)),
+    6: ((180,560,190),(400,455,195),(665,355,210),(390,250,195),(550,160,160)),
+    7: ((110,555,215),(385,465,185),(650,370,220),(400,265,185),(340,165,160)),
+    8: ((190,555,195),(405,460,200),(675,365,190),(395,265,200),(550,165,170)),
+    9: ((100,550,185),(340,455,180),(610,360,195),(410,260,180),(335,155,150),(810,510,165)),
+    10: ((175,560,170),(390,460,175),(660,360,175),(435,255,170),(345,150,155),(815,520,155)),
+}
 def build_platforms(level):
-    layout = _build_platform_layout(level)
     if level == BOSS_LEVEL:
-        return layout
-    result = []
-    for p in layout:
-        p = p.copy()
-        p.clamp_ip(pygame.Rect(0, 0, WIDTH, HEIGHT)) if p.width <= WIDTH else None
-        if p.top < HEIGHT-50:
-            # Deixa espai també per a una Poké Ball sobre la plataforma.
-            footprint = pygame.Rect(p.x, p.y-POKEBALL_SIZE-24, p.width, p.height+POKEBALL_SIZE+24)
-            for zone in hud_reserved_rects():
-                if footprint.colliderect(zone):
-                    p.top = max(p.top, zone.bottom+POKEBALL_SIZE+24)
-                    footprint.y = p.y-POKEBALL_SIZE-24
-            if p.bottom > HEIGHT-65:
-                continue
-            if any(p.colliderect(q) for q in result):
-                continue
-        result.append(p)
-    if level >= 5:
-        # Gaps remain jumpable; keep the starting and exit areas solid.
-        gap = min(125, 62 + (level-5)*12)
-        centers = (500,) if level < 8 else (365, 710)
-        floor = []
-        left = 0
-        for cx in centers:
-            right = cx-gap//2
-            floor.append(pygame.Rect(left, HEIGHT-50, right-left, 50))
-            left = cx+gap//2
-        floor.append(pygame.Rect(left, HEIGHT-50, WIDTH-left, 50))
-        result = floor + [p for p in result if p.top < HEIGHT-50]
+        return _build_platform_layout(level)
+    floor_y=HEIGHT-50
+    result=[]
+    left=0
+    gap=min(125,62+max(0,level-5)*12)
+    centers=() if level<5 else ((500,) if level<8 else (365,710))
+    for cx in centers:
+        result.append(pygame.Rect(left,floor_y,cx-gap//2-left,50))
+        left=cx+gap//2
+    result.append(pygame.Rect(left,floor_y,WIDTH-left,50))
+    variant=random.choice([v for v in range(3) if v!=_last_layout.get(level)])
+    _last_layout[level]=variant
+    for i,(x,y,w) in enumerate(REGIONAL_ROUTES[level]):
+        dx=(-12,0,12)[variant]*(1 if i%2 else -1)
+        p=pygame.Rect(x+dx,y,w,30)
+        footprint=pygame.Rect(p.x,p.y-POKEBALL_SIZE-12,p.w,p.h+POKEBALL_SIZE+12)
+        if any(footprint.colliderect(z) for z in hud_reserved_rects()):
+            p.x=x
+            footprint.x=x
+        if not any(footprint.colliderect(z) for z in hud_reserved_rects()):
+            result.append(p)
     return result
 
 
@@ -1827,7 +1831,10 @@ class GameState:
             if i not in keep:
                 continue
 
-            ai = ENEMY_AI_CYCLE[i % len(ENEMY_AI_CYCLE)]
+            region=min(5,max(0,(self.level-1)//2))
+            cycles=(('patrol','sine'),('sine','patrol'),('sine','chaser','sine'),('patrol','sine','chaser'),('chaser','patrol','sine'),('sine','chaser'))
+            cycle=cycles[region]
+            ai=cycle[i%len(cycle)]
 
             if ai == 'chaser' and not diff()['chase']:
                 ai = 'patrol'
@@ -1895,26 +1902,30 @@ class GameState:
         self._add_enemy(rect, GROUND_ENEMY_KIND, 'ground_chaser', bounds=(left, right))
 
     def generate_pokeballs(self, num_pokeballs):
-        # Candidats recolzats en terreny visible, mai tapats pel HUD.
-        candidates = []
+        groups=[]
         for p in self.platforms:
-            y = p.top - POKEBALL_SIZE - 12
-            lo, hi = max(12, p.left+8), min(WIDTH-POKEBALL_SIZE-12, p.right-POKEBALL_SIZE-8)
-            for x in range(lo, hi+1, 24):
-                ball = pygame.Rect(x, y, POKEBALL_SIZE, POKEBALL_SIZE)
-                if ball.top < 0 or any(ball.colliderect(z) for z in hud_reserved_rects()):
-                    continue
-                if any(ball.colliderect(q) for q in self.platforms + self.enemies):
-                    continue
+            y=p.top-POKEBALL_SIZE-12
+            candidates=[]
+            for x in range(max(12,p.left+8),min(WIDTH-POKEBALL_SIZE-12,p.right-POKEBALL_SIZE-8)+1,24):
+                ball=pygame.Rect(x,y,POKEBALL_SIZE,POKEBALL_SIZE)
+                if ball.top<0 or any(ball.colliderect(z) for z in hud_reserved_rects()):continue
+                if any(ball.colliderect(q) for q in self.platforms+self.enemies):continue
                 candidates.append(ball)
-        random.shuffle(candidates)
-        balls = []
-        for spacing in (MIN_POKEBALL_DISTANCE, 48, POKEBALL_SIZE+4):
-            for ball in candidates:
-                if all((ball.centerx-b.centerx)**2+(ball.centery-b.centery)**2 >= spacing**2 for b in balls):
-                    balls.append(ball)
-                    if len(balls) >= num_pokeballs:
-                        return balls
+            if candidates:
+                random.shuffle(candidates)
+                groups.append((p.top,candidates))
+        groups.sort(key=lambda t:t[0])
+        balls=[]
+        # Round-robin across heights: no floor-only clusters.
+        for spacing in (MIN_POKEBALL_DISTANCE,48,POKEBALL_SIZE+4):
+            while len(balls)<num_pokeballs:
+                added=False
+                for _,group in groups:
+                    ball=next((b for b in group if all((b.centerx-q.centerx)**2+(b.centery-q.centery)**2>=spacing**2 for q in balls)),None)
+                    if ball is not None:
+                        balls.append(ball);group.remove(ball);added=True
+                        if len(balls)>=num_pokeballs:return balls
+                if not added:break
         return balls
 
     def reset(self, level=None, keep_boss_hp=False):
@@ -2680,8 +2691,14 @@ def move_enemy(gs, i, enemy, player_hitbox, slow, now):
         return
 
     ai = d['ai']
-    cfg = ENEMY_AI[ai]
-
+    cfg = ENEMY_AI[ai].copy()
+    region=min(5,max(0,(gs.level-1)//2))
+    if ai=='sine':
+        cfg['amp']=(30,42,26,38,22,32)[region]
+        cfg['freq']=(.003,.0024,.004,.0028,.0042,.0034)[region]
+        cfg['speed']*=(.9,1,1.05,1,1.18,1.12)[region]
+    elif ai in ('chaser','ground_chaser'):
+        cfg['range']*=(.8,.9,1.,.9,1.1,1.2)[region]
     reduce = min(slow, 2)
     mult = diff()['speed'] * (1+0.045*max(0,gs.level-1))
 
