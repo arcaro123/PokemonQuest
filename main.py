@@ -5241,6 +5241,23 @@ def show_A():
 # NIVELL COMPLETAT: NOMÉS ES POT CONTINUAR AMB BOTONS (RATOLÍ)
 # ---------------------------------------------------------------
 
+def mouse_game_buttons():
+    labels = ('Esq.', 'Dreta', 'Salt', 'Ajup', 'Atac', 'Especial', 'Canvi', 'Pausa')
+    return [(label, pygame.Rect(10 + i * 126, HEIGHT - 48, 120, 40))
+            for i, label in enumerate(labels)]
+
+
+def draw_mouse_controls():
+    pos = pygame.mouse.get_pos()
+    for label, rect in mouse_game_buttons():
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        panel.fill((48, 57, 78, 225) if rect.collidepoint(pos) else (17, 23, 38, 190))
+        screen.blit(panel, rect.topleft)
+        pygame.draw.rect(screen, GOLD, rect, 1, border_radius=5)
+        label_surf = _font(20, True).render(label, True, WHITE)
+        screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+
+
 def get_victory_buttons(level):
     """Botons de la pantalla de nivell completat (només es poden prémer amb el ratolí)."""
 
@@ -5732,6 +5749,7 @@ async def game():
     go_info = {}
 
     shop_return = 'menu'
+    mouse_mode = False
 
     play_music('assets/musica2.ogg')
 
@@ -6332,6 +6350,9 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    event = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_p)
+
                 if event.type == pygame.KEYDOWN:
 
                     if event.key == pygame.K_n:
@@ -6356,6 +6377,9 @@ async def game():
         elif game_state == 'playing':
 
             pause_requested = False
+            mouse_held = None
+            if mouse_mode and pygame.mouse.get_pressed()[0]:
+                mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(pygame.mouse.get_pos())), None)
 
             nom = player_char.nom
 
@@ -6375,6 +6399,19 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and gs.alive:
+                    mouse_mode = True
+                    mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(event.pos)), None)
+                    mouse_keys = {'Salt': pygame.K_SPACE, 'Atac': pygame.K_x,
+                                  'Especial': pygame.K_c, 'Canvi': pygame.K_TAB,
+                                  'Pausa': pygame.K_p}
+                    if mouse_held in mouse_keys:
+                        event = pygame.event.Event(pygame.KEYDOWN, key=mouse_keys[mouse_held])
+                elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    mouse_held = None
+                elif event.type == pygame.KEYDOWN:
+                    mouse_mode = False
 
                 if event.type == pygame.KEYDOWN:
 
@@ -6480,24 +6517,24 @@ async def game():
 
             if gs.alive:
 
-                if keys[pygame.K_LEFT] and gs.player_x > 0:
+                if (keys[pygame.K_LEFT] or mouse_held == 'Esq.') and gs.player_x > 0:
 
                     pokemon_state = "camina"
                     direccio = 1
 
                     gs.player_x -= speed
 
-                if keys[pygame.K_RIGHT] and gs.player_x < WIDTH - PLAYER_SIZE[0]:
+                if (keys[pygame.K_RIGHT] or mouse_held == 'Dreta') and gs.player_x < WIDTH - PLAYER_SIZE[0]:
 
                     pokemon_state = "camina"
                     direccio = 0
 
                     gs.player_x += speed
 
-                if keys[pygame.K_DOWN]:
+                if keys[pygame.K_DOWN] or mouse_held == 'Ajup':
                     pokemon_state = "ajupit"
 
-                gs.is_ducking = keys[pygame.K_DOWN]
+                gs.is_ducking = keys[pygame.K_DOWN] or mouse_held == 'Ajup'
 
                 if keys[pygame.K_a] and gs.player_x > 0:
 
@@ -6780,6 +6817,7 @@ async def game():
                     # els clics dels primers 400 ms s'ignoren (evita passar de nivell per error)
                     victory_at = pygame.time.get_ticks()
 
+                    pygame.event.clear([pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.KEYDOWN])
                     while waiting:
 
                         await asyncio.sleep(0)
@@ -6863,6 +6901,9 @@ async def game():
 
                                     if rect.collidepoint(event.pos):
                                         action = name
+                                        break
+                                if action is not None:
+                                    break
 
                         if action == 'shop':
 
@@ -6885,6 +6926,10 @@ async def game():
 
                             play_sfx('iniciar_partida')
                             play_music('assets/lluita.ogg')
+                            pygame.event.clear([pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.KEYDOWN, pygame.KEYUP])
+
+                    # No reutilitzar temps, hitboxes ni estat del nivell anterior.
+                    continue
 
             # --- compta les morts de la partida (per a la medalla TOP) ---
             # (abans de try_revive, que pot fer que el personatge reviscoli)
@@ -7347,6 +7392,8 @@ async def game():
             if gs.is_boss and gs.boss_dying:
                 draw_boss_death_overlay(gs, pygame.time.get_ticks())
 
+            if gs.alive:
+                draw_mouse_controls()
             draw_fade_in()
 
             pygame.display.flip()
