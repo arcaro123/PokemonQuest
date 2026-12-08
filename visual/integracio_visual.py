@@ -192,66 +192,128 @@ def install(g):
         if not gs.is_boss and g['RUN']['deaths']==0:text('Recompensa sense morts',W//2,73,16,gold,False,True)
     g.update(load_textures=load,imprimir_pantalla_fons=bg,draw_ambient=ambient,show_start_menu=menu,get_menu_buttons=menu_buttons,get_medals_button=medal_button,show_character_select=selection,get_select_card_rects=select_cards,show_death_character_select=death_selection,get_death_select_card_rects=death_cards,visual_hud=hud,visual_pose=player_pose,visual_flyer=draw_flyer,visual_decoration=decoration,YELLOW=gold,GOLD=gold)
 
-    terrain_cache={}
+    # V1/V2: continuous, seeded pixel-art silhouettes rather than tiled strips.
+    # Rendering uses a local RNG, so decoration never affects gameplay.
+    import random as art_random
+    from collections import OrderedDict
+    terrain_cache=OrderedDict()
+    palettes=(
+        ((24,42,38),(46,66,47),(77,93,57),(124,148,74),(174,184,105)),
+        ((29,54,67),(53,83,91),(91,116,112),(150,164,139),(207,209,171)),
+        ((28,28,58),(51,48,92),(83,70,133),(134,117,185),(108,217,235)),
+        ((39,59,86),(70,100,132),(114,150,185),(193,218,237),(241,246,250)),
+        ((37,27,42),(64,42,54),(99,64,69),(163,87,63),(250,160,63)),
+        ((35,36,57),(64,63,82),(94,93,111),(146,139,145),(197,175,124)),
+    )
+    def cache_art(key,builder):
+        if key not in terrain_cache:
+            terrain_cache[key]=builder()
+            if len(terrain_cache)>192:terrain_cache.popitem(last=False)
+        else:terrain_cache.move_to_end(key)
+        return terrain_cache[key]
+    def pixel_scale(im,size):
+        return pg.transform.scale(im,size)
+    def terrain_piece(region,width,height,seed,ground):
+        rng=art_random.Random(seed)
+        w,h=max(2,(width+1)//2),max(2,(height+1)//2)
+        im=pg.Surface((w,h),pg.SRCALPHA)
+        dark,mid,rock,cap,accent=palettes[region]
+        # Continuous silhouette: a straight readable collision edge and broken rock underneath.
+        bottom=[(0,h-2)]
+        x=0
+        while x<w:
+            x=min(w,x+rng.randint(5,16))
+            bottom.append((x,h-1 if ground else max(3,h-rng.randint(1,min(5,h-2)))))
+        shape=[(0,0),(w-1,0)]+list(reversed(bottom))
+        pg.draw.polygon(im,dark,shape)
+        # Large irregular facets, with no repeating tile period.
+        x=0
+        while x<w:
+            n=rng.randint(9,27); end=min(w-1,x+n)
+            y=rng.randint(2,max(2,h//2))
+            pg.draw.polygon(im,rock if rng.random()<.30 else mid,[(x,2),(end,2),(max(x,end-3),min(h-3,y+5)),(x+n//3,min(h-2,y+7)),(x,y)])
+            if end-x>4:pg.draw.lines(im,mid if region==5 else dark,False,[(end-2,3),(end-5,y),(end-1,min(h-2,y+7))],1)
+            x+=n
+        # Apply biome-specific details.
+        for _ in range(max(1,w//9)):
+            x=rng.randrange(w); y=rng.randint(3,max(3,h-4))
+            if region==0:
+                pg.draw.line(im,cap,(x,2),(min(w-1,x+2),min(h-2,y)),1)
+                if rng.random()<.35:pg.draw.line(im,rock,(x,y),(max(0,x-3),min(h-2,y+3)),1)
+            elif region==1:
+                pg.draw.line(im,rock,(x,y),(min(w-1,x+rng.randint(3,8)),y),1)
+            elif region in (2,3):
+                n=rng.randint(2,5)
+                pg.draw.polygon(im,accent,[(x,y),(min(w-1,x+n),max(2,y-n)),(min(w-1,x+n+1),y),(x+1,min(h-2,y+2))])
+                pg.draw.line(im,cap,(x,y),(min(w-1,x+n),max(2,y-n)),1)
+            elif region==4:
+                pg.draw.lines(im,accent,False,[(x,3),(min(w-1,x+3),y),(max(0,x-1),min(h-2,y+3))],1)
+            else:
+                pg.draw.line(im,dark,(x,y),(min(w-1,x+6),y),1)
+                if rng.random()<.22:pg.draw.line(im,accent,(x,y-2),(x,min(h-2,y+2)),1)
+        # Clear top edge with varied moss/snow/stone lip.
+        pg.draw.line(im,cap,(0,0),(w-1,0),2)
+        x=0
+        while x<w:
+            n=rng.randint(3,13)
+            pg.draw.line(im,accent if rng.random()<.2 else cap,(x,1),(min(w-1,x+n),1),1)
+            if region in (0,3) and rng.random()<.6:pg.draw.line(im,cap,(x,2),(min(w-1,x+2),min(h-2,4)),1)
+            x+=n
+        # Mask details to the rock silhouette, preserving transparent end cuts.
+        mask=pg.Surface((w,h),pg.SRCALPHA)
+        pg.draw.polygon(mask,(255,255,255,255),shape)
+        im.blit(mask,(0,0),special_flags=pg.BLEND_RGBA_MULT)
+        return pixel_scale(im,(width,height))
+    def structure_piece(region,width,height,seed):
+        rng=art_random.Random(seed)
+        w,h=max(8,width//2),max(8,height//2)
+        im=pg.Surface((w,h),pg.SRCALPHA)
+        dark,mid,rock,cap,accent=palettes[region]
+        # Open structures with visible background between supports, not opaque walls.
+        for side in (-1,1):
+            cx=int(w*(.22 if side<0 else .78))
+            bw=max(4,min(18,w//7))
+            if region==0:
+                points=[(cx-bw,0),(cx+bw,0),(cx+bw//2,h//2),(cx+bw+4,h-1),(cx-bw-7,h-1),(cx-bw//2,h//2)]
+            elif region in (2,3,4):
+                points=[(cx-bw,0),(cx+bw,0),(cx+bw//2,h//3),(cx+bw+2,2*h//3),(cx+bw+5,h-1),(cx-bw-4,h-1),(cx-bw//2,2*h//3)]
+            else:
+                points=[(cx-bw-3,0),(cx+bw+3,0),(cx+bw,5),(cx+bw,h-8),(cx+bw+5,h-1),(cx-bw-5,h-1),(cx-bw,h-8),(cx-bw,5)]
+            pg.draw.polygon(im,dark,points)
+            pg.draw.polygon(im,mid,[(cx-bw+3,2),(cx+bw-2,2),(cx+bw//2,h-5),(cx-bw+2,h-5)])
+            for y in range(5,h-3,rng.randint(7,12)):
+                xx=cx+rng.randint(-max(1,bw//2),max(1,bw//2))
+                if region in (1,5):
+                    pg.draw.line(im,rock,(cx-bw+2,y),(cx+bw-2,y),1)
+                elif region in (2,3):
+                    pg.draw.polygon(im,rock,[(xx-2,y+3),(xx,y-4),(xx+4,y),(xx+2,y+5)])
+                    pg.draw.line(im,accent,(xx,y-3),(xx+2,y),1)
+                elif region==4:
+                    pg.draw.lines(im,rock,False,[(xx,y-3),(xx-2,y),(xx+2,y+5)],1)
+                else:
+                    pg.draw.lines(im,cap,False,[(xx,y-4),(xx-2,y),(xx+1,y+4)],1)
+        # A broken lintel or mineral arch ties the supports to the playable roof.
+        if region in (1,5):
+            pg.draw.arc(im,mid,(int(w*.22),-h//5,int(w*.56),max(8,h//2)),0,math.pi, max(2,min(6,h//9)))
+            pg.draw.rect(im,rock,(int(w*.12),0,int(w*.76),max(2,h//15)))
+        else:
+            pg.draw.polygon(im,mid,[(0,0),(w-1,0),(int(w*.82),max(3,h//8)),(int(w*.62),3),(int(w*.37),max(3,h//10)),(int(w*.15),max(3,h//7))])
+        return pixel_scale(im,(width,height))
     def terrain(gs,p):
         region=min(5,max(0,(gs.level-1)//2))
+        seed=(gs.level*1000003+p.x*131+p.y*313+p.width*17+p.height)
         candidates=[q for q in gs.platforms if q.height<50 and q.width>=120]
-        special=bool(not gs.is_boss and candidates and gs.level%3==0 and p==candidates[-1])
-        key=(region,p.width,p.height,special)
-        if key not in terrain_cache:
-            tile=image(f'tile_float{region}.png' if p.height<50 else f'tile{region}.png')
-            tile=pg.transform.scale(tile,(50,p.height))
-            out=pg.Surface(p.size,pg.SRCALPHA)
-            for x in range(0,p.width,50):out.blit(tile,(x,0),(0,0,min(50,p.width-x),p.height))
-            edge=(13,22,34,220);pg.draw.line(out,edge,(0,0),(0,p.height-1),2);pg.draw.line(out,edge,(p.width-1,0),(p.width-1,p.height-1),2)
-            pg.draw.line(out,edge,(0,p.height-1),(p.width-1,p.height-1),2)
-            if special and p.height>=18:
-                tint=((86,118,81),(105,103,84),(87,75,137),(106,147,178),(116,72,60),(120,107,88))[region]
-                for x in range(9,p.width-8,37):pg.draw.line(out,tint,(x,8),(x+3,p.height-4),2)
-            if len(terrain_cache)>128:terrain_cache.clear()
-            terrain_cache[key]=out
-        roof_surface=terrain_cache[key]
-        # Una estructura puntual per escenari: sostre transitable i façana
-        # decorativa darrere del personatge. No afegeix col·lisions laterals.
-        supports=[q for q in candidates if 0 <= q.left and q.right <= W and 90 <= H-50-q.bottom <= 250 and any(f.top==H-50 and f.left<=q.left+14 and f.right>=q.right-14 for f in gs.platforms)]
-        chosen=min(supports,key=lambda q:(q.top*-1,q.x)) if supports else None
+        supports=[q for q in candidates if 0<=q.left and q.right<=W and 90<=H-50-q.bottom<=250
+                  and any(f.top==H-50 and f.left<=q.left+14 and f.right>=q.right-14 for f in gs.platforms)]
+        chosen=max(supports,key=lambda q:(q.width,q.top)) if supports else None
         if not gs.is_boss and gs.level>=3 and chosen is not None and p==chosen:
-            body_h=H-50-p.bottom
-            inset=min(14,p.width//8)
-            body_w=p.width-2*inset
-            skey=('structure',region,body_w,body_h)
-            if skey not in terrain_cache:
-                wall=pg.Surface((body_w,body_h),pg.SRCALPHA)
-                dark,mid,light=(
-                    ((40,59,46),(65,83,60),(110,121,73)),
-                    ((62,66,65),(99,108,103),(155,153,119)),
-                    ((39,35,55),(69,61,88),(119,100,157)),
-                    ((53,74,89),(86,112,129),(157,191,201)),
-                    ((62,42,42),(99,58,49),(153,86,52)),
-                    ((57,52,53),(99,89,76),(160,143,105)),
-                )[region]
-                wall.fill((*dark,230))
-                for yy in range(0,body_h,24):
-                    offset=22 if yy//24%2 else 0
-                    pg.draw.line(wall,mid,(0,yy),(body_w,yy),2)
-                    for xx in range(offset,body_w,44):
-                        pg.draw.line(wall,mid,(xx,yy),(xx,min(body_h,yy+24)),1)
-                # Finestrals / arcs foscos amb motllures adaptades al bioma.
-                arch_w=min(44,max(22,body_w//5))
-                arch_h=min(body_h-12,80)
-                if arch_h>25:
-                    for cx in range(body_w//4,body_w, max(65,body_w//2)):
-                        rr=pg.Rect(cx-arch_w//2,body_h-arch_h,arch_w,arch_h)
-                        pg.draw.rect(wall,dark,rr,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
-                        pg.draw.rect(wall,light,rr,2,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
-                for xx in (2,body_w-8):
-                    pg.draw.rect(wall,mid,(xx,0,6,body_h))
-                if len(terrain_cache)>128:terrain_cache.clear()
-                terrain_cache[skey]=wall
-            screen.blit(terrain_cache[skey],(p.x+inset,p.bottom))
-        if p.height<50 and p.top< H-300 and region in (1,3) and p!=chosen:
+            bh=H-50-p.bottom; bw=p.width-20
+            skey=('support',region,bw,bh,seed)
+            screen.blit(cache_art(skey,lambda:structure_piece(region,bw,bh,seed)),(p.x+10,p.bottom))
+        if p.height<50 and p.top<H-300 and region in (1,3) and p!=chosen:
+            # Existing cloud style retained for V6; improved separately.
             ck=('cloud',region,p.width,p.height)
-            if ck not in terrain_cache:
+            def cloud_piece():
                 cloud=pg.Surface((p.width,p.height+22),pg.SRCALPHA)
                 shade=(146,169,189) if region==3 else (175,194,207)
                 light=(225,239,247)
@@ -259,10 +321,11 @@ def install(g):
                     pg.draw.ellipse(cloud,shade,(max(0,x-19),9,38,34))
                     pg.draw.ellipse(cloud,light,(max(0,x-18),2+(x//24%3)*3,36,29))
                 pg.draw.rect(cloud,light,(5,0,max(1,p.width-10),7),border_radius=3)
-                terrain_cache[ck]=cloud
-            screen.blit(terrain_cache[ck],p.topleft)
+                return cloud
+            screen.blit(cache_art(ck,cloud_piece),p.topleft)
         else:
-            screen.blit(roof_surface,p.topleft)
+            key=('terrain',region,p.width,p.height,seed)
+            screen.blit(cache_art(key,lambda:terrain_piece(region,p.width,p.height,seed,p.top==H-50)),p.topleft)
     g['visual_platform']=terrain
     def loading(msg,step):
         screen.blit(image('menu.jpg'),(0,0));panel((W//2-320,H//2-108,640,216),True,235)
