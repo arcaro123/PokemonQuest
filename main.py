@@ -4865,7 +4865,7 @@ def show_shop(char_index, ability_index, message, message_ok):
         screen.blit(msg, (WIDTH // 2 - msg.get_width() // 2, HEIGHT - 95))
 
     help_text = _font(22).render(
-        'A/D = personatge    W/S = habilitat    ENTER = comprar    ESC = enrere',
+        'Clic a personatge / millora per comprar · Clic aquí per tornar · ESC',
         True,
         WHITE
     )
@@ -5240,6 +5240,20 @@ def show_A():
 # ---------------------------------------------------------------
 # NIVELL COMPLETAT: NOMÉS ES POT CONTINUAR AMB BOTONS (RATOLÍ)
 # ---------------------------------------------------------------
+
+def shop_mouse_key(pos, char_index):
+    n = len(CHARACTERS)
+    x = (WIDTH - (n * 140 + (n - 1) * 30)) // 2
+    for i in range(n):
+        if pygame.Rect(x + i * 170, 112, 140, 100).collidepoint(pos):
+            return i, 0, None
+    for j in range(len(get_abilities(CHARACTERS[char_index].nom))):
+        if pygame.Rect(90, 227 + j * 74, WIDTH - 180, 66).collidepoint(pos):
+            return char_index, j, pygame.K_RETURN
+    if pygame.Rect(0, HEIGHT - 70, WIDTH, 70).collidepoint(pos):
+        return char_index, None, pygame.K_ESCAPE
+    return char_index, None, None
+
 
 def mouse_game_buttons():
     labels = ('Esq.', 'Dreta', 'Salt', 'Ajup', 'Atac', 'Especial', 'Canvi', 'Pausa')
@@ -5946,6 +5960,13 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    shop_char, idx, key = shop_mouse_key(event.pos, shop_char)
+                    if idx is not None:
+                        shop_ability = idx
+                    if key is not None:
+                        event = pygame.event.Event(pygame.KEYDOWN, key=key)
+
                 if event.type == pygame.KEYDOWN:
 
                     n_abilities = len(get_abilities(CHARACTERS[shop_char].nom))
@@ -6218,7 +6239,7 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_ESCAPE)) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
 
                     return_to_menu(gs, used_characters)
                     game_state = 'menu'
@@ -6236,7 +6257,7 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_ESCAPE)) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
 
                     return_to_menu(gs, used_characters)
                     game_state = 'menu'
@@ -6255,6 +6276,10 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and event.pos[1] >= HEIGHT - 70:
+                    key = (pygame.K_RETURN, pygame.K_b, pygame.K_ESCAPE)[min(2, event.pos[0] * 3 // WIDTH)]
+                    event = pygame.event.Event(pygame.KEYDOWN, key=key)
 
                 if event.type == pygame.KEYDOWN and go_t >= GO_INPUT_MS:
 
@@ -6845,7 +6870,12 @@ async def game():
 
                             if in_shop:
 
-                                # a la botiga es continua navegant amb el teclat
+                                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                                    shop_char, idx, key = shop_mouse_key(event.pos, shop_char)
+                                    if idx is not None:
+                                        shop_ability = idx
+                                    if key is not None:
+                                        event = pygame.event.Event(pygame.KEYDOWN, key=key)
                                 if event.type != pygame.KEYDOWN:
                                     continue
 
@@ -7370,7 +7400,7 @@ async def game():
                         i for i in range(len(CHARACTERS)) if i not in used_characters
                     ]
 
-                    if keys[pygame.K_RETURN]:
+                    if disponibles and (keys[pygame.K_RETURN] or (pygame.mouse.get_pressed()[0] and HEIGHT // 2 - 20 <= pygame.mouse.get_pos()[1] <= HEIGHT // 2 + 40)):
 
                         death_selected = disponibles[0]
 
