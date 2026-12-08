@@ -120,7 +120,7 @@ def install(g):
         im=image(name); screen.blit(pg.transform.scale(im,r.size) if im.get_size()!=r.size else im,r.topleft)
     def menu_buttons(): return [pg.Rect(48,232+i*64,360,56) for i in range(5)]
     def medal_button():return pg.Rect(W-87,H-87,56,56)
-    def menu(play_label='JUGAR',has_run=False):
+    def menu(play_label='JUGAR',has_run=False,keyboard_focus=None):
         screen.blit(image('menu.jpg'),(0,0))
         if 'menu_gradient' not in tiles:
             shade=pg.Surface((W,H),pg.SRCALPHA)
@@ -131,9 +131,9 @@ def install(g):
         text('Aventura de plataformes',58,159,22,aqua,True)
         labels=[play_label.capitalize(),'Santuari · habilitats','Crèdits','Ajuda','Sortir'];mouse=pg.mouse.get_pos()
         for i,(r,label) in enumerate(zip(menu_buttons(),labels)):
-            active=r.collidepoint(mouse);ornament(r,active or i==0 and not any(q.collidepoint(mouse) for q in menu_buttons()));text(label,r.centerx,r.y+15,26,ink,True,True)
+            active=r.collidepoint(mouse) or keyboard_focus==i;ornament(r,active or i==0 and keyboard_focus is None and not any(q.collidepoint(mouse) for q in menu_buttons()));text(label,r.centerx,r.y+15,26,ink,True,True)
         text('Dificultat: '+g['diff']()['nom']+'  ·  D',58,568,20,ink);text('Punts: '+str(g['SAVE']['points']),58,599,20,gold)
-        r=medal_button();panel(r,r.collidepoint(mouse));g['draw_medal'](screen,r.centerx,r.centery,38,'normal',True,True,pg.time.get_ticks());text(f"{g['count_medals']()}/{g['MEDALS_TOTAL']}",r.centerx,r.y-24,18,gold,True,True)
+        r=medal_button();panel(r,r.collidepoint(mouse) or keyboard_focus==len(menu_buttons()));g['draw_medal'](screen,r.centerx,r.centery,38,'normal',True,True,pg.time.get_ticks());text(f"{g['count_medals']()}/{g['MEDALS_TOTAL']}",r.centerx,r.y-24,18,gold,True,True)
         if has_run:text('R  ·  Nova partida',58,635,18,ink)
         if g['MUTED']['on']:text('So desactivat',58,660,16,ink)
         text('EDICIÓ VISUAL · PROVES',W-280,16,15,ink);pg.display.flip()
@@ -210,7 +210,46 @@ def install(g):
                 for x in range(9,p.width-8,37):pg.draw.line(out,tint,(x,8),(x+3,p.height-4),2)
             if len(terrain_cache)>128:terrain_cache.clear()
             terrain_cache[key]=out
-        screen.blit(terrain_cache[key],p.topleft)
+        roof_surface=terrain_cache[key]
+        # Una estructura puntual per escenari: sostre transitable i façana
+        # decorativa darrere del personatge. No afegeix col·lisions laterals.
+        supports=[q for q in candidates if 0 <= q.left and q.right <= W and 90 <= H-50-q.bottom <= 330]
+        chosen=min(supports,key=lambda q:(q.top*-1,q.x)) if supports else None
+        if not gs.is_boss and gs.level>=3 and chosen is not None and p==chosen:
+            body_h=H-50-p.bottom
+            inset=min(14,p.width//8)
+            body_w=p.width-2*inset
+            skey=('structure',region,body_w,body_h)
+            if skey not in terrain_cache:
+                wall=pg.Surface((body_w,body_h),pg.SRCALPHA)
+                dark,mid,light=(
+                    ((40,59,46),(65,83,60),(110,121,73)),
+                    ((62,66,65),(99,108,103),(155,153,119)),
+                    ((39,35,55),(69,61,88),(119,100,157)),
+                    ((53,74,89),(86,112,129),(157,191,201)),
+                    ((62,42,42),(99,58,49),(153,86,52)),
+                    ((57,52,53),(99,89,76),(160,143,105)),
+                )[region]
+                wall.fill((*dark,230))
+                for yy in range(0,body_h,24):
+                    offset=22 if yy//24%2 else 0
+                    pg.draw.line(wall,mid,(0,yy),(body_w,yy),2)
+                    for xx in range(offset,body_w,44):
+                        pg.draw.line(wall,mid,(xx,yy),(xx,min(body_h,yy+24)),1)
+                # Finestrals / arcs foscos amb motllures adaptades al bioma.
+                arch_w=min(44,max(22,body_w//5))
+                arch_h=min(body_h-12,80)
+                if arch_h>25:
+                    for cx in range(body_w//4,body_w, max(65,body_w//2)):
+                        rr=pg.Rect(cx-arch_w//2,body_h-arch_h,arch_w,arch_h)
+                        pg.draw.rect(wall,dark,rr,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
+                        pg.draw.rect(wall,light,rr,2,border_top_left_radius=arch_w//2,border_top_right_radius=arch_w//2)
+                for xx in (2,body_w-8):
+                    pg.draw.rect(wall,mid,(xx,0,6,body_h))
+                if len(terrain_cache)>128:terrain_cache.clear()
+                terrain_cache[skey]=wall
+            screen.blit(terrain_cache[skey],(p.x+inset,p.bottom))
+        screen.blit(roof_surface,p.topleft)
     g['visual_platform']=terrain
     def loading(msg,step):
         screen.blit(image('menu.jpg'),(0,0));panel((W//2-320,H//2-108,640,216),True,235)
@@ -223,14 +262,14 @@ def install(g):
         screen.blit(snapshot,(0,0));panel((W//2-235,H//2-130,470,260),True,245)
         text('PAUSA',W//2,H//2-99,46,gold,True,True);text('P o ESC · Continuar',W//2,H//2-10,26,ink,True,True)
         text('N · So '+('desactivat' if g['MUTED']['on'] else 'activat'),W//2,H//2+43,22,dim,False,True);pg.display.flip()
-    def victory(time_taken,collected_pokeballs,total_pokeballs,level,points_gained=0,points_total=0,best_time=None,is_record=False):
+    def victory(time_taken,collected_pokeballs,total_pokeballs,level,points_gained=0,points_total=0,best_time=None,is_record=False,keyboard_focus=None):
         backdrop(min(5,max(0,(level-1)//2)));panel((W//2-320,38,640,H-85),True,238)
         text('NIVELL COMPLETAT',W//2,62,42,gold,True,True);text(f'Nivell {level} · {REGIONS[min(5,max(0,(level-1)//2))]}',W//2,125,24,ink,True,True)
         text(f'Poké Balls: {collected_pokeballs}/{total_pokeballs}',W//2,182,28,aqua,True,True);text(f'+{points_gained} punts · Total {points_total}',W//2,233,27,gold,True,True)
         text(f'Temps: {time_taken:.2f} s',W//2,281,24,ink,False,True)
         if best_time is not None:text(('Nou rècord: ' if is_record else 'Rècord: ')+f'{best_time:.2f} s',W//2,322,22,ink,False,True)
-        for name,label,r in g['get_victory_buttons'](level):
-            ornament(r,r.collidepoint(pg.mouse.get_pos()));text('SANTUARI' if name=='shop' else label,r.centerx,r.y+13,24,ink,True,True)
+        for i,(name,label,r) in enumerate(g['get_victory_buttons'](level)):
+            ornament(r,r.collidepoint(pg.mouse.get_pos()) or keyboard_focus==i);text('SANTUARI' if name=='shop' else label,r.centerx,r.y+13,24,ink,True,True)
         pg.display.flip()
     def defeat(bg,t,info):
         screen.blit(bg,(0,0));panel((W//2-320,70,640,H-140),True,245)

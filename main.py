@@ -1361,7 +1361,7 @@ def draw_fade_in():
 # PLATAFORMES
 # ---------------------------------------------------------------
 
-def build_platforms(level):
+def _base_platforms(level):
 
     H = HEIGHT
     R = pygame.Rect
@@ -1467,6 +1467,35 @@ def build_platforms(level):
 # ---------------------------------------------------------------
 # ESTAT DEL JOC
 # ---------------------------------------------------------------
+
+_last_layout = {}
+
+
+def build_platforms(level):
+    platforms = _base_platforms(level)
+    if level != BOSS_LEVEL:
+        floor_y = HEIGHT - 50
+        platforms = [pygame.Rect(0, floor_y, WIDTH, 50)] + [
+            p for p in platforms if p.top < floor_y and p.left < WIDTH and p.right > 0
+        ]
+    if level <= 2 or level == BOSS_LEVEL:
+        return platforms
+    variant = random.choice([v for v in range(4) if v != _last_layout.get(level)])
+    _last_layout[level] = variant
+    if level == 4:
+        layouts = (
+            ((130, 150, 300), (550, 265, 290), (190, 380, 300), (570, 495, 290)),
+            ((610, 150, 300), (180, 265, 300), (540, 380, 300), (150, 495, 290)),
+            ((230, 150, 300), (610, 270, 280), (310, 390, 280), (80, 505, 260)),
+            ((470, 150, 320), (130, 270, 300), (520, 390, 300), (660, 505, 280)),
+        )
+        return [platforms[0]] + [pygame.Rect(x, HEIGHT - h, w, 30) for x, h, w in layouts[variant]]
+    for i, p in enumerate(platforms):
+        if p.height == 30 and p.width >= 100 and 0 <= p.left and p.right <= WIDTH:
+            dx = (0, 24, -24, 40)[variant] * (1 if i % 2 else -1)
+            p.x = max(0, min(WIDTH - p.width, p.x + dx))
+    return platforms
+
 
 class GameState:
 
@@ -2273,7 +2302,7 @@ def enemy_hitbox_size(kind):
 def get_player_hitbox(x, y, ducking):
 
     if ducking:
-        return pygame.Rect(x + 10, y + 10, 20, 10)
+        return pygame.Rect(x + 10, y + PLAYER_SIZE[1] - 15, 20, 10)
 
     s = ability_level(ACTIVE['nom'], 'cos_agil') * 2
 
@@ -4417,7 +4446,7 @@ def draw_menu_medals(now):
         x += size + gap
 
 
-def show_start_menu(play_label='JUGAR', has_run=False):
+def show_start_menu(play_label='JUGAR', has_run=False, keyboard_focus=None):
 
     now = pygame.time.get_ticks()
 
@@ -4449,9 +4478,9 @@ def show_start_menu(play_label='JUGAR', has_run=False):
 
     options = [play_label] + MENU_OPTIONS[1:]
 
-    for text, rect in zip(options, buttons):
+    for i, (text, rect) in enumerate(zip(options, buttons)):
 
-        hover = rect.collidepoint(mouse_pos)
+        hover = rect.collidepoint(mouse_pos) or keyboard_focus == i
 
         surf = pygame.Surface(rect.size, pygame.SRCALPHA)
 
@@ -4486,7 +4515,7 @@ def show_start_menu(play_label='JUGAR', has_run=False):
     # --- icona de medalles (baix a la dreta) ---
     mb = get_medals_button()
 
-    hover = mb.collidepoint(mouse_pos)
+    hover = mb.collidepoint(mouse_pos) or keyboard_focus == len(buttons)
 
     surf = pygame.Surface(mb.size, pygame.SRCALPHA)
     surf.fill((45, 45, 45, 220) if hover else (0, 0, 0, 175))
@@ -4865,7 +4894,7 @@ def show_shop(char_index, ability_index, message, message_ok):
         screen.blit(msg, (WIDTH // 2 - msg.get_width() // 2, HEIGHT - 95))
 
     help_text = _font(22).render(
-        'A/D = personatge    W/S = habilitat    ENTER = comprar    ESC = enrere',
+        'Clic a personatge / millora per comprar · Clic aquí per tornar · ESC',
         True,
         WHITE
     )
@@ -5199,47 +5228,68 @@ def show_credits():
 
 def show_A():
 
-    screen.fill(C4)
-
     imprimir_pantalla_fons('assets/fondo12.png')
+    shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    shade.fill((9, 17, 30, 185))
+    screen.blit(shade, (0, 0))
 
-    font = _font(28)
+    def label(value, x, y, size=24, color=WHITE):
+        screen.blit(_font(size, True).render(value, True, color), (x, y))
 
-    draw_centered_lines(
-        [
-            ('Ajuda', WHITE),
-            ('Objectiu del joc: aconseguir les 8', WHITE),
-            ('pokeballs de tots els nivells', WHITE),
-            ('i derrotar el boss final', WHITE),
-            ('Moviment = A,D i fletxes esquerra/dreta', WHITE),
-            ('Saltar = W, espai i fletxa amunt', WHITE),
-            ('Ajupir = fletxa avall', WHITE),
-            ('Atac = X o J (es desbloqueja a la botiga)', WHITE),
-            ('Especial = C o K (cada personatge té el seu)', WHITE),
-            ('Salta a sobre d\'un enemic per matar-lo', WHITE),
-            ('Pokeballs seguides = COMBO (+1 punt a partir de x3)', WHITE),
-            ('Pausa = P o ESC', WHITE),
-            ('Silenci = N', WHITE),
-            ('Canviar de personatge = 1, 2, 3 o TAB', WHITE),
-            ('En completar un nivell: botons amb el ratolí', WHITE),
-            ('Dificultat: en prémer JUGAR (o D al menú)', WHITE),
-            ('Medalles: icona de baix a la dreta del menú (o M)', WHITE),
-            ('Hi ha doble salt', WHITE),
-            ('Tocar un enemic de costat = mort', WHITE),
-            ('Pokeball petita = 1 punt, Ultraball = 2 punts', WHITE),
-            ('Gasta els punts a la BOTIGA del menú', WHITE),
-        ],
-        font,
-        14,
-        33
-    )
-
+    label('COM JUGAR', 48, 30, 42, GOLD)
+    label('Recull les Poké Balls de cada nivell i derrota Giratina.', 48, 94, 24)
+    cards = [
+        ('01  MOVIMENT', ['A / D  o  fletxes esquerra / dreta', 'W / Espai / fletxa amunt: salt', 'S / fletxa avall: ajupir-se']),
+        ('02  COMBAT', ['X / J: atac desbloquejable', 'C / K: habilitat especial', 'Salta sobre els enemics']),
+        ('03  RATOLÍ', ['Mantén premut Esquerra o Dreta', 'Clica Salt, Atac o Especial', 'Canvi i Pausa a la barra inferior']),
+        ('04  PROGRÉS', ['Recull Poké Balls per guanyar punts', 'Millora habilitats al santuari', 'TAB: canviar Pokémon · ESC: pausa']),
+    ]
+    for i, (heading, lines) in enumerate(cards):
+        x, y = 48 + (i % 2) * 472, 148 + (i // 2) * 202
+        rect = pygame.Rect(x, y, 456, 182)
+        pygame.draw.rect(screen, (24, 35, 51), rect, border_radius=10)
+        pygame.draw.rect(screen, GOLD, rect, 2, border_radius=10)
+        label(heading, x + 17, y + 15, 25, GOLD)
+        for j, line in enumerate(lines):
+            label(line, x + 17, y + 58 + j * 34, 20)
+    back = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 85, 300, 52)
+    pygame.draw.rect(screen, (38, 48, 65), back, border_radius=7)
+    pygame.draw.rect(screen, GOLD, back, 2, border_radius=7)
+    caption = _font(23, True).render('TORNAR  ·  ESC / ENTER', True, WHITE)
+    screen.blit(caption, caption.get_rect(center=back.center))
     pygame.display.flip()
 
 
-# ---------------------------------------------------------------
-# NIVELL COMPLETAT: NOMÉS ES POT CONTINUAR AMB BOTONS (RATOLÍ)
-# ---------------------------------------------------------------
+def shop_mouse_key(pos, char_index):
+    n = len(CHARACTERS)
+    x = (WIDTH - (n * 140 + (n - 1) * 30)) // 2
+    for i in range(n):
+        if pygame.Rect(x + i * 170, 112, 140, 100).collidepoint(pos):
+            return i, 0, None
+    for j in range(len(get_abilities(CHARACTERS[char_index].nom))):
+        if pygame.Rect(90, 227 + j * 74, WIDTH - 180, 66).collidepoint(pos):
+            return char_index, j, pygame.K_RETURN
+    if pygame.Rect(0, HEIGHT - 70, WIDTH, 70).collidepoint(pos):
+        return char_index, None, pygame.K_ESCAPE
+    return char_index, None, None
+
+
+def mouse_game_buttons():
+    labels = ('Esq.', 'Dreta', 'Salt', 'Ajup', 'Atac', 'Especial', 'Canvi', 'Pausa')
+    return [(label, pygame.Rect(10 + i * 126, HEIGHT - 48, 120, 40))
+            for i, label in enumerate(labels)]
+
+
+def draw_mouse_controls():
+    pos = pygame.mouse.get_pos()
+    for label, rect in mouse_game_buttons():
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        panel.fill((48, 57, 78, 225) if rect.collidepoint(pos) else (17, 23, 38, 190))
+        screen.blit(panel, rect.topleft)
+        pygame.draw.rect(screen, GOLD, rect, 1, border_radius=5)
+        label_surf = _font(20, True).render(label, True, WHITE)
+        screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+
 
 def get_victory_buttons(level):
     """Botons de la pantalla de nivell completat (només es poden prémer amb el ratolí)."""
@@ -5259,7 +5309,7 @@ def get_victory_buttons(level):
 
 def show_victory_screen(time_taken, collected_pokeballs, total_pokeballs,
                         level, points_gained=0, points_total=0,
-                        best_time=None, is_record=False):
+                        best_time=None, is_record=False, keyboard_focus=None):
 
     screen.fill(BLACK)
 
@@ -5287,9 +5337,9 @@ def show_victory_screen(time_taken, collected_pokeballs, total_pokeballs,
 
     mouse_pos = pygame.mouse.get_pos()
 
-    for name, label, rect in get_victory_buttons(level):
+    for i, (name, label, rect) in enumerate(get_victory_buttons(level)):
 
-        hover = rect.collidepoint(mouse_pos)
+        hover = rect.collidepoint(mouse_pos) or keyboard_focus == i
 
         surf = pygame.Surface(rect.size, pygame.SRCALPHA)
 
@@ -5732,6 +5782,8 @@ async def game():
     go_info = {}
 
     shop_return = 'menu'
+    mouse_mode = False
+    menu_focus = None
 
     play_music('assets/musica2.ogg')
 
@@ -5763,12 +5815,23 @@ async def game():
 
             play_label, has_run = menu_play_label(used_characters)
 
-            show_start_menu(play_label, has_run)
+            show_start_menu(play_label, has_run, menu_focus)
 
             for event in pygame.event.get():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEMOTION:
+                    menu_focus = None
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_UP, pygame.K_DOWN):
+                        step = -1 if event.key == pygame.K_UP else 1
+                        menu_focus = (menu_focus + step) % (len(MENU_OPTIONS) + 1) if menu_focus is not None else (0 if step == 1 else len(MENU_OPTIONS))
+                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        focus = 0 if menu_focus is None else menu_focus
+                        rect = get_medals_button() if focus == len(MENU_OPTIONS) else get_menu_buttons()[focus]
+                        event = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)
 
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_n:
                     toggle_mute()
@@ -5927,6 +5990,13 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    shop_char, idx, key = shop_mouse_key(event.pos, shop_char)
+                    if idx is not None:
+                        shop_ability = idx
+                    if key is not None:
+                        event = pygame.event.Event(pygame.KEYDOWN, key=key)
 
                 if event.type == pygame.KEYDOWN:
 
@@ -6200,7 +6270,7 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_ESCAPE)) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
 
                     return_to_menu(gs, used_characters)
                     game_state = 'menu'
@@ -6218,7 +6288,7 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_ESCAPE)) or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
 
                     return_to_menu(gs, used_characters)
                     game_state = 'menu'
@@ -6237,6 +6307,10 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and event.pos[1] >= HEIGHT - 70:
+                    key = (pygame.K_RETURN, pygame.K_b, pygame.K_ESCAPE)[min(2, event.pos[0] * 3 // WIDTH)]
+                    event = pygame.event.Event(pygame.KEYDOWN, key=key)
 
                 if event.type == pygame.KEYDOWN and go_t >= GO_INPUT_MS:
 
@@ -6332,6 +6406,9 @@ async def game():
                 if event.type == pygame.QUIT:
                     running = False
 
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    event = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_p)
+
                 if event.type == pygame.KEYDOWN:
 
                     if event.key == pygame.K_n:
@@ -6356,6 +6433,9 @@ async def game():
         elif game_state == 'playing':
 
             pause_requested = False
+            mouse_held = None
+            if mouse_mode and pygame.mouse.get_pressed()[0]:
+                mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(pygame.mouse.get_pos())), None)
 
             nom = player_char.nom
 
@@ -6375,6 +6455,19 @@ async def game():
 
                 if event.type == pygame.QUIT:
                     running = False
+
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and gs.alive:
+                    mouse_mode = True
+                    mouse_held = next((label for label, rect in mouse_game_buttons() if rect.collidepoint(event.pos)), None)
+                    mouse_keys = {'Salt': pygame.K_SPACE, 'Atac': pygame.K_x,
+                                  'Especial': pygame.K_c, 'Canvi': pygame.K_TAB,
+                                  'Pausa': pygame.K_p}
+                    if mouse_held in mouse_keys:
+                        event = pygame.event.Event(pygame.KEYDOWN, key=mouse_keys[mouse_held])
+                elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    mouse_held = None
+                elif event.type == pygame.KEYDOWN:
+                    mouse_mode = False
 
                 if event.type == pygame.KEYDOWN:
 
@@ -6480,85 +6573,62 @@ async def game():
 
             if gs.alive:
 
-                if keys[pygame.K_LEFT] and gs.player_x > 0:
+                left = keys[pygame.K_LEFT] or keys[pygame.K_a] or mouse_held == 'Esq.'
+                right = keys[pygame.K_RIGHT] or keys[pygame.K_d] or mouse_held == 'Dreta'
+                if left and not right and gs.player_x > 0:
 
                     pokemon_state = "camina"
                     direccio = 1
 
                     gs.player_x -= speed
 
-                if keys[pygame.K_RIGHT] and gs.player_x < WIDTH - PLAYER_SIZE[0]:
+                if right and not left and gs.player_x < WIDTH - PLAYER_SIZE[0]:
 
                     pokemon_state = "camina"
                     direccio = 0
 
                     gs.player_x += speed
 
-                if keys[pygame.K_DOWN]:
+                if keys[pygame.K_DOWN] or keys[pygame.K_s] or mouse_held == 'Ajup':
                     pokemon_state = "ajupit"
 
-                gs.is_ducking = keys[pygame.K_DOWN]
+                gs.is_ducking = keys[pygame.K_DOWN] or keys[pygame.K_s] or mouse_held == 'Ajup'
 
-                if keys[pygame.K_a] and gs.player_x > 0:
+                gs.player_x = max(0, min(WIDTH - PLAYER_SIZE[0], gs.player_x))
 
-                    pokemon_state = "camina"
-                    direccio = 1
+                if gs.is_ducking:
+                    pokemon_state = "ajupit"
 
-                    gs.player_x -= speed
-
-                if keys[pygame.K_d] and gs.player_x < WIDTH - PLAYER_SIZE[0]:
-
-                    pokemon_state = "camina"
-                    direccio = 0
-
-                    gs.player_x += speed
-
-                next_y = gs.player_y + gs.velocity_y
-
-                player_hitbox = get_player_hitbox(
-                    gs.player_x, next_y, gs.is_ducking
-                )
-
+                # El cos físic conserva els peus en la mateixa posició
+                # independentment de la postura i de les habilitats.
+                old_y = gs.player_y
+                next_y = old_y + gs.velocity_y
                 on_ground = False
-
-                if not (gs.is_ducking and gs.velocity_y > 0):
-
-                    for platform_index, platform in enumerate(gs.platforms):
-
-                        if (
-                            gs.is_boss
-                            and platform_index > 0
-                            and gs.boss_platform_event != "active"
-                        ):
-                            continue
-
-                        if player_hitbox.colliderect(platform):
-
-                            if gs.velocity_y > 0:
-
-                                gs.player_y = platform.top - (
-                                    PLAYER_SIZE_DUCKING[1]
-                                    if gs.is_ducking
-                                    else PLAYER_SIZE[1]
-                                )
-
-                                gs.velocity_y = 6
-                                gs.jump_count = 0
-
-                                on_ground = True
-
-                            elif gs.velocity_y < 0:
-
-                                gs.player_y = platform.bottom
-                                gs.velocity_y = 0
-
-                            break
-
+                active_platforms = [
+                    p for i, p in enumerate(gs.platforms)
+                    if not (gs.is_boss and i > 0 and gs.boss_platform_event != "active")
+                    and gs.player_x + PLAYER_SIZE[0] - 5 > p.left
+                    and gs.player_x + 5 < p.right
+                ]
+                if gs.velocity_y >= 0:
+                    old_feet = old_y + PLAYER_SIZE[1]
+                    next_feet = next_y + PLAYER_SIZE[1]
+                    landings = [p for p in active_platforms
+                                if old_feet <= p.top <= next_feet]
+                    if landings:
+                        next_y = min(p.top for p in landings) - PLAYER_SIZE[1]
+                        gs.velocity_y = 0
+                        gs.jump_count = 0
+                        on_ground = True
+                else:
+                    ceilings = [p for p in active_platforms
+                                if next_y <= p.bottom <= old_y]
+                    if ceilings:
+                        next_y = max(p.bottom for p in ceilings)
+                        gs.velocity_y = 0
+                gs.player_y = next_y
                 if not on_ground:
-
                     gs.velocity_y = min(gs.velocity_y + GRAVITY, max_fall)
-
-                    gs.player_y = next_y
 
                 feet_cx = gs.player_x + PLAYER_SIZE[0] // 2
                 feet_y = gs.player_y + PLAYER_SIZE[1]
@@ -6587,8 +6657,13 @@ async def game():
 
                     play_sfx('salt')
 
-                if gs.player_y > HEIGHT:
-                    gs.alive = False
+                # El terra és un límit físic, fins i tot si una hitbox el travessa.
+                if gs.velocity_y >= 0 and gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50:
+                    gs.player_y = HEIGHT - 50 - PLAYER_SIZE[1]
+                    gs.velocity_y = 0
+                    gs.jump_count = 0
+                    on_ground = True
+                    prev_on_ground = True
 
                 player_hitbox = get_player_hitbox(
                     gs.player_x, gs.player_y, gs.is_ducking
@@ -6752,6 +6827,8 @@ async def game():
 
                     is_record, best_time = submit_record(record_key(gs.level), time_taken)
 
+                    victory_focus = 0
+
                     def draw_victory():
                         show_victory_screen(
                             time_taken,
@@ -6761,7 +6838,7 @@ async def game():
                             points_gained,
                             SAVE['points'],
                             best_time,
-                            is_record
+                            is_record, victory_focus
                         )
 
                     draw_victory()
@@ -6780,6 +6857,7 @@ async def game():
                     # els clics dels primers 400 ms s'ignoren (evita passar de nivell per error)
                     victory_at = pygame.time.get_ticks()
 
+                    pygame.event.clear([pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.KEYDOWN])
                     while waiting:
 
                         await asyncio.sleep(0)
@@ -6807,7 +6885,12 @@ async def game():
 
                             if in_shop:
 
-                                # a la botiga es continua navegant amb el teclat
+                                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                                    shop_char, idx, key = shop_mouse_key(event.pos, shop_char)
+                                    if idx is not None:
+                                        shop_ability = idx
+                                    if key is not None:
+                                        event = pygame.event.Event(pygame.KEYDOWN, key=key)
                                 if event.type != pygame.KEYDOWN:
                                     continue
 
@@ -6851,8 +6934,15 @@ async def game():
 
                                 continue
 
-                            # --- pantalla de nivell completat: NOMÉS ES POT FER CLIC ---
-                            # (el teclat ja no serveix ni per passar de nivell ni per repetir-lo)
+                            if event.type == pygame.KEYDOWN and pygame.time.get_ticks() - victory_at >= 400:
+                                buttons = get_victory_buttons(gs.level)
+                                if event.key in (pygame.K_UP, pygame.K_DOWN):
+                                    victory_focus = (victory_focus + (-1 if event.key == pygame.K_UP else 1)) % len(buttons)
+                                elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                                    action = buttons[victory_focus][0]
+                                    break
+
+                            # També es pot seleccionar amb el ratolí.
                             if (
                                 event.type == pygame.MOUSEBUTTONDOWN
                                 and event.button == 1
@@ -6863,6 +6953,9 @@ async def game():
 
                                     if rect.collidepoint(event.pos):
                                         action = name
+                                        break
+                                if action is not None:
+                                    break
 
                         if action == 'shop':
 
@@ -6885,6 +6978,10 @@ async def game():
 
                             play_sfx('iniciar_partida')
                             play_music('assets/lluita.ogg')
+                            pygame.event.clear([pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.KEYDOWN, pygame.KEYUP])
+
+                    # No reutilitzar temps, hitboxes ni estat del nivell anterior.
+                    continue
 
             # --- compta les morts de la partida (per a la medalla TOP) ---
             # (abans de try_revive, que pot fer que el personatge reviscoli)
@@ -7325,7 +7422,7 @@ async def game():
                         i for i in range(len(CHARACTERS)) if i not in used_characters
                     ]
 
-                    if keys[pygame.K_RETURN]:
+                    if disponibles and (keys[pygame.K_RETURN] or (pygame.mouse.get_pressed()[0] and HEIGHT // 2 - 20 <= pygame.mouse.get_pos()[1] <= HEIGHT // 2 + 40)):
 
                         death_selected = disponibles[0]
 
@@ -7347,6 +7444,8 @@ async def game():
             if gs.is_boss and gs.boss_dying:
                 draw_boss_death_overlay(gs, pygame.time.get_ticks())
 
+            if gs.alive:
+                draw_mouse_controls()
             draw_fade_in()
 
             pygame.display.flip()
