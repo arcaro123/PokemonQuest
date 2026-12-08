@@ -1361,7 +1361,7 @@ def draw_fade_in():
 # PLATAFORMES
 # ---------------------------------------------------------------
 
-def build_platforms(level):
+def _base_platforms(level):
 
     H = HEIGHT
     R = pygame.Rect
@@ -1467,6 +1467,40 @@ def build_platforms(level):
 # ---------------------------------------------------------------
 # ESTAT DEL JOC
 # ---------------------------------------------------------------
+
+_last_layout = {}
+
+
+def build_platforms(level):
+    platforms = _base_platforms(level)
+    if level != BOSS_LEVEL:
+        floor_y = HEIGHT - 50
+        platforms = [pygame.Rect(0, floor_y, WIDTH, 50)] + [
+            p for p in platforms if p.top < floor_y and p.left < WIDTH and p.right > 0
+        ]
+    if level != BOSS_LEVEL:
+        floor_y = HEIGHT - 50
+        platforms = [pygame.Rect(0, floor_y, WIDTH, 50)] + [
+            p for p in platforms if p.top < floor_y and p.left < WIDTH and p.right > 0
+        ]
+    if level <= 2 or level == BOSS_LEVEL:
+        return platforms
+    variant = random.choice([v for v in range(4) if v != _last_layout.get(level)])
+    _last_layout[level] = variant
+    if level == 4:
+        layouts = (
+            ((130, 150, 300), (550, 265, 290), (190, 380, 300), (570, 495, 290)),
+            ((610, 150, 300), (180, 265, 300), (540, 380, 300), (150, 495, 290)),
+            ((230, 150, 300), (610, 270, 280), (310, 390, 280), (80, 505, 260)),
+            ((470, 150, 320), (130, 270, 300), (520, 390, 300), (660, 505, 280)),
+        )
+        return [platforms[0]] + [pygame.Rect(x, HEIGHT - h, w, 30) for x, h, w in layouts[variant]]
+    for i, p in enumerate(platforms):
+        if p.height == 30 and p.width >= 100 and 0 <= p.left and p.right <= WIDTH:
+            dx = (0, 24, -24, 40)[variant] * (1 if i % 2 else -1)
+            p.x = max(0, min(WIDTH - p.width, p.x + dx))
+    return platforms
+
 
 class GameState:
 
@@ -6587,8 +6621,13 @@ async def game():
 
                     play_sfx('salt')
 
-                if gs.player_y > HEIGHT:
-                    gs.alive = False
+                # El terra és un límit físic, fins i tot si una hitbox el travessa.
+                if gs.player_y + PLAYER_SIZE[1] >= HEIGHT - 50:
+                    gs.player_y = HEIGHT - 50 - PLAYER_SIZE[1]
+                    gs.velocity_y = 0
+                    gs.jump_count = 0
+                    on_ground = True
+                    prev_on_ground = True
 
                 player_hitbox = get_player_hitbox(
                     gs.player_x, gs.player_y, gs.is_ducking
