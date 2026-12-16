@@ -1,0 +1,4 @@
+import {it,expect} from 'vitest';import {emptySave,purchase,rank,reward,awardMedal,upgrades} from '../src/save/profile';
+it('guards purchases and preserves points',()=>{const s=emptySave();expect(purchase(s,'Pikachu','cua')).toBe(false);s.points=25;expect(purchase(s,'Pikachu','cua')).toBe(true);expect(s.points).toBe(0);expect(rank(s,'Pikachu','cua')).toBe(1);expect(purchase(s,'Pikachu','cua')).toBe(false);});
+it('matches original rounding and ball reward',()=>{expect(upgrades.Jolteon[0].costs).toEqual([12,25,38]);const s=emptySave();reward(s,1,'Pikachu');reward(s,6,'Pikachu');expect(s.points).toBe(3);});
+it('awards top medal only for deathless runs',()=>{const s=emptySave();s.run={level:11,deaths:1,character:'Pikachu',difficulty:'normal'};awardMedal(s,'normal');expect(s.medals.normal.noDeaths).toBe(false);s.run={level:11,deaths:0,character:'Pikachu',difficulty:'normal'};awardMedal(s,'normal');expect(s.medals.normal.noDeaths).toBe(true);});
