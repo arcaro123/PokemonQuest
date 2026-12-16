@@ -13,5 +13,5 @@ test('paired browser frame pacing diagnostic',async({page})=>{
  const metrics=await sampleFrames(page,60000);
  results.push({engine,...metrics});
  }
- mkdirSync('evidence',{recursive:true});writeFileSync('evidence/paired-frame-pacing.json',JSON.stringify({scope:'idle canvas requestAnimationFrame cadence only; not game simulation FPS or parity'},null,2).slice(0,-1)+',"results":'+JSON.stringify(results,null,2)+'}');
+ mkdirSync('evidence',{recursive:true});writeFileSync('evidence/paired-frame-pacing.json',JSON.stringify({scope:'idle canvas requestAnimationFrame cadence only; not game simulation FPS or parity',results},null,2));
 });

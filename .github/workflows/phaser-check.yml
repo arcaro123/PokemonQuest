@@ -29,3 +29,55 @@ jobs:
         with:
           name: phaser-preview
           path: phaser-preview/dist
+  legacy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pygbag pygame
+      - name: Build isolated legacy game
+        run: |
+          mkdir game_visual
+          cp visual/main.py visual/integracio_visual.py visual/smoke.py game_visual/
+          cp -r assets visual/visual_v7 game_visual/
+          (cd game_visual && python smoke.py)
+          rm -f game_visual/smoke.py game_visual/visual_*.json
+          python -m pygbag --build game_visual
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-pygbag
+          path: game_visual/build/web
+  compare:
+    needs: [check, legacy]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-pygbag
+          path: legacy-build
+      - uses: actions/download-artifact@v4
+        with:
+          name: phaser-preview
+          path: phaser-preview/dist
+      - working-directory: phaser-preview
+        run: npm install --no-audit --no-fund
+      - working-directory: phaser-preview
+        run: npx playwright install --with-deps chromium
+      - name: Compare browser presentation cadence
+        working-directory: phaser-preview
+        env:
+          PQ_LEGACY_URL: http://127.0.0.1:4174/
+        run: |
+          python3 -m http.server 4174 --bind 127.0.0.1 --directory ../legacy-build > /tmp/legacy-server.log 2>&1 &
+          npx playwright test browser/compare-legacy.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-browser-diagnostic
+          path: phaser-preview/evidence
