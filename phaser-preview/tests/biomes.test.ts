@@ -1,0 +1,1 @@
+import {it,expect} from 'vitest';import {biomeFor} from '../src/biomes/regions';it('maps original six regions and all terrain assets',()=>{expect(Array.from({length:11},(_,i)=>biomeFor(i+1).region)).toEqual([0,0,1,1,2,2,3,3,4,4,5]);expect(biomeFor(11).name).toBe('Ciutadella Perduda');expect(biomeFor(5).ground).toBe('biomes/tile2.png');expect(()=>biomeFor(0)).toThrow();});

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import {legacy} from '../core/config';
 import {regionalPlatforms,collectibles,exitFor} from '../levels/regional';
+import {biomeFor} from '../biomes/regions';
 import {FrameMetrics} from '../core/metrics';
 import {basic,special,type Attack} from '../combat/attacks';
 export class PrototypeScene extends Phaser.Scene {
@@ -29,7 +30,7 @@ export class PrototypeScene extends Phaser.Scene {
  private activeShots=new Map<Phaser.Physics.Arcade.Image,{spec:Attack;until:number;dir:number;hit:Set<Phaser.Physics.Arcade.Image>}>();
  private facing=1;
  constructor(){super('prototype');}
- preload(){for(const [key,path] of Object.entries({background:'biomes/bioma0.jpg',ground:'biomes/tile0.png',ledge:'biomes/tile_float0.png',idle:'assets/pikachu.png',run1:'assets/pikachu_corre13.png',run2:'assets/pikachu_corre23.png',duck:'assets/baix.png',ball:'assets/pokeball.png',enemy:'assets/volador.png',decor:'biomes/decor_fulles.png',door:'biomes/placa_activa.png'}))this.load.image(key,legacy(path));this.load.audio('pickup',legacy('assets/recollir_pokeball.ogg'));this.load.audio('music',legacy('assets/musica2.ogg'));this.load.audio('victory',legacy('assets/victoria_nivell.ogg'));}
+ preload(){const query=new URLSearchParams(location.search);this.level=Math.max(1,Math.min(10,Math.trunc(Number(query.get('level'))||1)));const biome=biomeFor(this.level);for(const [key,path] of Object.entries({background:biome.background,ground:biome.ground,ledge:biome.ledge,idle:'assets/pikachu.png',run1:'assets/pikachu_corre13.png',run2:'assets/pikachu_corre23.png',duck:'assets/baix.png',ball:'assets/pokeball.png',enemy:'assets/volador.png',decor:biome.decor,door:'biomes/placa_activa.png'}))this.load.image(key,legacy(path));this.load.audio('pickup',legacy('assets/recollir_pokeball.ogg'));this.load.audio('music',legacy('assets/musica2.ogg'));this.load.audio('victory',legacy('assets/victoria_nivell.ogg'));}
  create(){const query=new URLSearchParams(location.search);this.level=Math.max(1,Math.min(10,Math.trunc(Number(query.get('level'))||1)));this.variant=Math.max(0,Math.min(2,Math.trunc(Number(query.get('variant')??1)||0)));const platforms=regionalPlatforms(this.level,this.variant);const balls=collectibles(platforms,[{x:311,y:295,width:218,height:140},{x:696,y:280,width:218,height:140}],()=>.5);this.totalBalls=balls.length;const exit=exitFor(platforms,120)!;this.add.image(512,360,'background').setDisplaySize(1024,720);this.floor=this.physics.add.staticGroup();for(const p of platforms){this.add.tileSprite(p.x,p.y,p.width,p.height,p.height===50?'ground':'ledge').setOrigin(0);const body=this.floor.create(p.x+p.width/2,p.y+p.height/2,'ground') as Phaser.Physics.Arcade.Image;body.setDisplaySize(p.width,p.height).refreshBody().setVisible(false);const b=body.body as Phaser.Physics.Arcade.StaticBody;b.checkCollision.down=false;b.checkCollision.left=false;b.checkCollision.right=false;}
  this.player=this.physics.add.sprite(120,630,'idle').setDisplaySize(40,40).setCollideWorldBounds(true);(this.player.body as Phaser.Physics.Arcade.Body).setSize(this.player.width*.75,this.player.height*.75,true);this.physics.add.collider(this.player,this.floor,undefined,(_p,_floor)=>this.player.body!.velocity.y>=0&&(this.player.body as Phaser.Physics.Arcade.Body).prev.y+this.player.body!.height<=(_floor as Phaser.GameObjects.Image).getBounds().top+8&&(!(this.keys?.S?.isDown||this.keys?.DOWN?.isDown)||(_floor as Phaser.GameObjects.Image).y>=670),this);
  this.anims.create({key:'run',frames:[{key:'run1'},{key:'run2'}],frameRate:11,repeat:-1});this.keys=this.input.keyboard!.addKeys('LEFT,RIGHT,A,D,SPACE,UP,W,S,DOWN,X,J,C,K,F9') as Record<string,Phaser.Input.Keyboard.Key>;
@@ -39,7 +40,7 @@ export class PrototypeScene extends Phaser.Scene {
  this.balls=this.physics.add.staticGroup();for(const p of balls){const b=this.balls.create(p.x,p.y,'ball') as Phaser.Physics.Arcade.Image;b.setDisplaySize(40,40).refreshBody();}
  this.hud=this.add.text(16,16,'',{fontSize:'22px',color:'#ffffff',backgroundColor:'#172235',padding:{x:12,y:8}}).setDepth(20);
  this.physics.add.overlap(this.player,this.balls,(_p,b)=>{(b as Phaser.Physics.Arcade.Image).disableBody(true,true);this.collected++;this.sound.play('pickup');});
- this.add.image(210,523,'decor').setDisplaySize(24,24);this.exit=this.add.image(exit.x+24,exit.y+38,'door').setDisplaySize(48,76).setVisible(false);
+ for(const [i,p] of platforms.entries()){const x=p.x+p.width*(i%2?.22:.78);if(balls.every(b=>Math.abs(b.x-x)>42||Math.abs(b.y-p.y)>65))this.add.image(x,p.y-15,'decor').setDisplaySize(30,30).setDepth(1);}this.exit=this.add.image(exit.x+24,exit.y+38,'door').setDisplaySize(48,76).setVisible(false);
  this.shots=this.physics.add.group({allowGravity:false,maxSize:24});
  const gfx=this.make.graphics({x:0,y:0},false);gfx.lineStyle(5,0xffe628);gfx.beginPath();gfx.moveTo(0,9);gfx.lineTo(7,3);gfx.lineTo(14,15);gfx.lineTo(21,3);gfx.lineTo(27,9);gfx.strokePath();gfx.generateTexture('spark',28,18);gfx.clear();gfx.lineStyle(6,0xffe628);gfx.beginPath();gfx.moveTo(0,27);for(let x=10;x<340;x+=10)gfx.lineTo(x,x%20===0?10:44);gfx.strokePath();gfx.generateTexture('bolt',340,54);gfx.destroy();
  for(const [x,y,phase] of [[420,365,0],[805,350,2]]){const sprite=this.physics.add.image(x,y,'enemy').setDisplaySize(48,40);sprite.body!.setAllowGravity(false);sprite.body!.setImmovable(true);this.enemies.push({sprite,originX:x,originY:y,phase,hp:2});}
@@ -49,7 +50,7 @@ export class PrototypeScene extends Phaser.Scene {
  const report=()=>({...this.metrics.report(),durationMs:performance.now()-this.startedAt,loadMs:this.startedAt,heapBytes:(performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize??null});
  const publishReport=()=>{const result=report();console.info('POKEQUEST_BENCHMARK',JSON.stringify(result));document.querySelector('#status')!.textContent=JSON.stringify(result);};
  this.input.keyboard!.on('keydown-F9',publishReport);
- Object.assign(window,{__pq:{ready:true,resetMetrics:()=>{this.metrics.begin();this.lastFrame=0;},snapshot:()=>({x:this.player.x,y:this.player.y,collected:this.collected,complete:this.completed,level:this.level,variant:this.variant,totalBalls:this.totalBalls,platformCount:platforms.length,vy:this.player.body!.velocity.y,grounded:this.player.body!.blocked.down}),report}});
+ Object.assign(window,{__pq:{ready:true,resetMetrics:()=>{this.metrics.begin();this.lastFrame=0;},snapshot:()=>({x:this.player.x,y:this.player.y,collected:this.collected,complete:this.completed,level:this.level,variant:this.variant,totalBalls:this.totalBalls,platformCount:platforms.length,biome:biomeFor(this.level).name,vy:this.player.body!.velocity.y,grounded:this.player.body!.blocked.down}),report}});
  this.events.once('shutdown',()=>this.input.keyboard?.off('keydown-F9',publishReport));
  this.startedAt=performance.now();this.lastFrame=0;this.metrics.begin();this.events.on('shutdown',()=>{this.sound.stopAll();console.info(this.metrics.report());});}
  update(_time:number,delta:number){const now=performance.now();if(this.lastFrame)this.metrics.add(now-this.lastFrame);this.lastFrame=now;
@@ -63,5 +64,5 @@ export class PrototypeScene extends Phaser.Scene {
  if(_time>=this.nextAttack&&(Phaser.Input.Keyboard.JustDown(k.X)||Phaser.Input.Keyboard.JustDown(k.J))){const spec=basic('Pikachu');fire(spec);this.nextAttack=_time+spec.cooldown;}
  if(_time>=this.nextSpecial&&(Phaser.Input.Keyboard.JustDown(k.C)||Phaser.Input.Keyboard.JustDown(k.K))){const spec=special('Pikachu',1);if(spec){fire(spec);this.nextSpecial=_time+spec.cooldown;}}
  if(this.collected===this.totalBalls){this.exit.setVisible(true);if(Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(),this.exit.getBounds())){this.completed=true;this.player.setVelocity(0);this.sound.stopAll();this.sound.play('victory');this.hud.setText('Nivell completat · F9 per veure mètriques');return;}}
- this.hud.setText('Prototip · Nivell '+this.level+'\nPoké Balls '+this.collected+'/'+level1.collectibles.length+' · '+Math.round(this.game.loop.actualFps)+' FPS');}
+ this.hud.setText(biomeFor(this.level).name+' · Nivell '+this.level+'\nPoké Balls '+this.collected+'/'+this.totalBalls+' · '+Math.round(this.game.loop.actualFps)+' FPS');}
 }
