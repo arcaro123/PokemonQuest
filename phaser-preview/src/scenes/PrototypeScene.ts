@@ -45,7 +45,14 @@ export class PrototypeScene extends Phaser.Scene {
  const queueJump=(event:KeyboardEvent)=>{if(!event.repeat)this.jumpUntil=this.time.now+120;};
  for(const key of ['SPACE','UP','W'])this.input.keyboard!.on('keydown-'+key,queueJump);
  this.events.once('shutdown',()=>{for(const key of ['SPACE','UP','W'])this.input.keyboard?.off('keydown-'+key,queueJump);});
- this.balls=this.physics.add.staticGroup();for(const p of balls){const b=this.balls.create(p.x,p.y,'ball') as Phaser.Physics.Arcade.Image;b.setDisplaySize(40,40).refreshBody().setDepth(4);const rim=this.add.circle(p.x,p.y,23,0x101b28,.75).setStrokeStyle(1,0xf5df9e,.85).setDepth(3);b.setData('rim',rim);}
+ const ballArt=this.make.graphics({x:0,y:0},false);
+ ballArt.fillStyle(0x171b26).fillCircle(20,20,19);
+ ballArt.fillStyle(0xf4f0e5).fillCircle(20,20,16);
+ ballArt.fillStyle(0xd83337).slice(20,20,16,Math.PI,Math.PI*2,false).fillPath();
+ ballArt.fillStyle(0x262a34).fillRect(4,18,32,4);
+ ballArt.fillCircle(20,20,7);ballArt.fillStyle(0xffffff).fillCircle(20,20,4);
+ ballArt.fillStyle(0xffb5a4).fillRect(10,9,7,3);ballArt.generateTexture('collectible-ball',40,40);ballArt.destroy();
+ this.balls=this.physics.add.staticGroup();for(const p of balls){const b=this.balls.create(p.x,p.y,'collectible-ball') as Phaser.Physics.Arcade.Image;b.setDisplaySize(40,40).refreshBody().setDepth(4);const rim=this.add.circle(p.x,p.y,21,0x101b28,0).setStrokeStyle(1,0xf5df9e,.65).setDepth(3);b.setData('rim',rim);}
  this.hud=this.add.text(16,16,'',{fontSize:'22px',color:'#ffffff',backgroundColor:'#172235',padding:{x:12,y:8}}).setDepth(20);
  this.physics.add.overlap(this.player,this.balls,(_p,b)=>{const ball=b as Phaser.Physics.Arcade.Image;ball.getData('rim')?.destroy();ball.disableBody(true,true);this.collected++;this.sound.play('pickup');});
  for(const [i,p] of platforms.entries()){for(const [j,ratio] of (p.width>300?[.16,.47,.79]:[.22,.78]).entries()){const x=p.x+p.width*ratio;const size=[24,30,36][(i+j)%3];if(balls.every(b=>Math.abs(b.x-x)>44||Math.abs(b.y-p.y)>65)&&Math.abs(exit.x+24-x)>40)drawDecoration(this,x,p.y,biomeFor(this.level).region,size,(i+j)%3);}}this.exit=new ExitGate(this,exit,biomeFor(this.level).region);
