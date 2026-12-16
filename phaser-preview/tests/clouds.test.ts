@@ -1,0 +1,2 @@
+import {it,expect} from 'vitest';import {cloudPlatform} from '../src/biomes/clouds';import {regionalPlatforms} from '../src/levels/regional';
+it('uses clouds only on elevated coastal and snowy platforms',()=>{for(let l=1;l<=10;l++){const p=regionalPlatforms(l);for(const q of p){if(cloudPlatform(l,q,p)){expect([3,4,7,8]).toContain(l);expect(q.y).toBeLessThan(420);expect(q.height).toBeLessThan(50);}}}const p=regionalPlatforms(7);expect(p.some(q=>cloudPlatform(7,q,p))).toBe(true);});
