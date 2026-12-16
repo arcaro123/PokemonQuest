@@ -1,0 +1,1 @@
+import {it,expect} from 'vitest';import {attackTexture,attackFrames} from '../src/combat/attackArt';it('cycles four distinct cached frames for every attack',()=>{for(const kind of attackFrames){expect(new Set([0,55,110,165].map(t=>attackTexture(kind,t))).size).toBe(4);expect(attackTexture(kind,220)).toBe(kind+'-0');}});
