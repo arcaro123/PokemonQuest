@@ -9,5 +9,5 @@ test('real browser prototype movement and evidence',async({page})=>{
  await page.keyboard.press('Space');await page.waitForTimeout(150);expect((await snapshot()).y).toBeLessThan(moved.y-10);
  await page.keyboard.press('x');await page.waitForTimeout(500);
  mkdirSync('evidence',{recursive:true});await page.screenshot({path:'evidence/phaser-level1.png'});
- await page.keyboard.press('F9');await expect(page.locator('#status')).toContainText('p95Ms');const report=await page.locator('#status').textContent();expect(report).toContain('p95Ms');writeFileSync('evidence/phaser-smoke-metrics.json',report??'');expect(errors).toEqual([]);
+ const report=await page.evaluate(()=> (window as any).__pq.report());expect(report.frames).toBeGreaterThan(0);expect(report.p95Ms).toBeGreaterThan(0);writeFileSync('evidence/phaser-smoke-metrics.json',JSON.stringify(report,null,2));await page.keyboard.press('F9');await expect(page.locator('#status')).toContainText('p95Ms');expect(errors).toEqual([]);
 });
