@@ -11,11 +11,11 @@ export function enemySpawns(level:number,platforms:Platform[],d:Difficulty):Enem
  const free=(r:Platform)=>![...platforms,...HUD_RESERVED,...out.map(e=>({x:e.x-e.width/2,y:e.y-e.height/2,width:e.width,height:e.height}))].some(p=>overlaps(r,p));
  for(let i=0;i<count;i++){
  const p=ledges[(i+level)%ledges.length];let kind=cycles[region][i%cycles[region].length];if(kind==='chaser'&&d!=='dificil')kind='patrol';
+ if(kind!=='sine'&&p.width<(kind==='patrol'?48:30)+20)kind='sine';
  const w=kind==='patrol'?48:30,h=kind==='patrol'?40:30;
- if(kind!=='sine'&&p.width<w+20)kind='sine';
  let x=p.x+p.width/2,y=p.y-h/2-6,left=p.x+w/2,right=p.x+p.width-w/2;
  if(kind==='sine'){
- const amp=[30,42,26,38,22,32][region];let found=false;
+ const amp=Math.max(30,[30,42,26,38,22,32][region]);let found=false;
  for(let a=0;a<90&&!found;a++){const xx=350+(a*137+level*37+i*83)%610,yy=180+(a*71+i*53+level*19)%290;if(free({x:xx-w/2,y:yy-h/2-amp,width:w,height:h+amp*2})){x=xx;y=yy;left=350;right=990;found=true;}}
  if(!found)continue;
  }else if(!free({x:x-w/2,y:y-h/2,width:w,height:h}))continue;
