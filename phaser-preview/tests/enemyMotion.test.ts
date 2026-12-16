@@ -1,0 +1,5 @@
+import {it,expect} from 'vitest';import {advanceEnemy,initialMotion,respawnDelay} from '../src/enemies/motion';import type {EnemySpawn} from '../src/enemies/roster';
+const q:EnemySpawn={kind:'ground_chaser',x:200,y:628,width:84,height:84,hp:4,left:42,right:350,phase:0};
+it('chases only on hard, stays within floor bounds',()=>{let m=initialMotion(q);const target={x:100,y:628};expect(advanceEnemy(q,m,target,[],4,'normal',0,16).alert).toBe(false);expect(advanceEnemy(q,m,target,[],4,'dificil',0,16).x).toBeLessThan(200);for(let i=0;i<1000;i++)m=advanceEnemy(q,m,{x:900,y:628},[],4,'dificil',i*16,16);expect(m.x).toBeGreaterThanOrEqual(q.left);expect(m.x).toBeLessThanOrEqual(q.right);});
+it('reverses flying enemies before platform collisions',()=>{const f={...q,kind:'sine' as const,x:100,y:300,width:30,height:30};const m=advanceEnemy(f,initialMotion(f),{x:0,y:0},[{x:116,y:200,width:60,height:200}],1,'dificil',0,16.67);expect(m.dir).toBe(-1);expect(m.x).toBe(100);});
+it('scales respawn delays',()=>{expect(respawnDelay(1)).toBe(6150);expect(respawnDelay(20)).toBe(2400);});
