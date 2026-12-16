@@ -1,0 +1,3 @@
+import {it,expect} from 'vitest';import {attackPool,steer,windup} from '../src/bosses/attacks';
+it('unlocks attacks by phase and difficulty',()=>{expect(attackPool('facil',2)).not.toContain('dash');expect(attackPool('normal',3)).toContain('burst');expect(attackPool('dificil',4)).toContain('summon');expect(attackPool('dificil',4,'dash',3)).not.toContain('summon');expect(attackPool('dificil',4,'dash',3)).not.toContain('dash');expect(windup('facil')).toBeGreaterThan(windup('dificil'));});
+it('homing turns gradually and preserves speed',()=>{const v=steer(250,0,0,100,.016);expect(v.vy).toBeGreaterThan(0);expect(Math.hypot(v.vx,v.vy)).toBeCloseTo(250);expect(v.vx).toBeGreaterThan(240);});
