@@ -46,7 +46,7 @@ export class PrototypeScene extends Phaser.Scene {
  const report=()=>({...this.metrics.report(),durationMs:performance.now()-this.startedAt,loadMs:this.startedAt,heapBytes:(performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize??null});
  const publishReport=()=>{const result=report();console.info('POKEQUEST_BENCHMARK',JSON.stringify(result));document.querySelector('#status')!.textContent=JSON.stringify(result);};
  this.input.keyboard!.on('keydown-F9',publishReport);
- Object.assign(window,{__pq:{ready:true,snapshot:()=>({x:this.player.x,y:this.player.y,collected:this.collected,complete:this.completed,vy:this.player.body!.velocity.y,grounded:this.player.body!.blocked.down}),report}});
+ Object.assign(window,{__pq:{ready:true,resetMetrics:()=>{this.metrics.begin();this.lastFrame=0;},snapshot:()=>({x:this.player.x,y:this.player.y,collected:this.collected,complete:this.completed,vy:this.player.body!.velocity.y,grounded:this.player.body!.blocked.down}),report}});
  this.events.once('shutdown',()=>this.input.keyboard?.off('keydown-F9',publishReport));
  this.startedAt=performance.now();this.lastFrame=0;this.metrics.begin();this.events.on('shutdown',()=>{this.sound.stopAll();console.info(this.metrics.report());});}
  update(_time:number,delta:number){const now=performance.now();if(this.lastFrame)this.metrics.add(now-this.lastFrame);this.lastFrame=now;
