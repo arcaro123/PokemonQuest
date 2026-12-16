@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run tests",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "phaser": "3.90.0"
@@ -14,6 +15,7 @@
     "typescript": "5.8.3",
     "vite": "6.4.1",
     "vitest": "3.2.4",
-    "@types/node": "22.15.3"
+    "@types/node": "22.15.3",
+    "@playwright/test": "1.51.1"
   }
 }
