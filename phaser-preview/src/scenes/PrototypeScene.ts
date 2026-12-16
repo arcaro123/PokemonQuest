@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import {legacy} from '../core/config';
 import {regionalPlatforms,collectibles,exitFor} from '../levels/regional';
 import {biomeFor} from '../biomes/regions';
+import {ExitGate} from '../levels/exitGate';
 import {SkyHazards} from '../levels/skyHazards';
 import {FrameMetrics} from '../core/metrics';
 import {basic,special,type Attack} from '../combat/attacks';
@@ -27,7 +28,8 @@ export class PrototypeScene extends Phaser.Scene {
  private sceneTimeStart=0;
  private completed=false;
  private enemies: {sprite:Phaser.Physics.Arcade.Image;originX:number;originY:number;phase:number;hp:number}[]=[];
- private exit!:Phaser.GameObjects.Image;
+ private exit!:ExitGate;
+ private entering=false;
  private shots!:Phaser.Physics.Arcade.Group;
  private nextAttack=0;
  private nextSpecial=0;
@@ -44,11 +46,11 @@ export class PrototypeScene extends Phaser.Scene {
  this.balls=this.physics.add.staticGroup();for(const p of balls){const b=this.balls.create(p.x,p.y,'ball') as Phaser.Physics.Arcade.Image;b.setDisplaySize(40,40).refreshBody();}
  this.hud=this.add.text(16,16,'',{fontSize:'22px',color:'#ffffff',backgroundColor:'#172235',padding:{x:12,y:8}}).setDepth(20);
  this.physics.add.overlap(this.player,this.balls,(_p,b)=>{(b as Phaser.Physics.Arcade.Image).disableBody(true,true);this.collected++;this.sound.play('pickup');});
- for(const [i,p] of platforms.entries()){const x=p.x+p.width*(i%2?.22:.78);if(balls.every(b=>Math.abs(b.x-x)>42||Math.abs(b.y-p.y)>65))this.add.image(x,p.y-15,'decor').setDisplaySize(30,30).setDepth(1);}this.exit=this.add.image(exit.x+24,exit.y+38,'door').setDisplaySize(48,76).setVisible(false);
+ for(const [i,p] of platforms.entries()){const x=p.x+p.width*(i%2?.22:.78);if(balls.every(b=>Math.abs(b.x-x)>42||Math.abs(b.y-p.y)>65))this.add.image(x,p.y-15,'decor').setDisplaySize(30,30).setDepth(1);}this.exit=new ExitGate(this,exit,biomeFor(this.level).region);
  this.skyGraphics=this.add.graphics().setDepth(5);this.shots=this.physics.add.group({allowGravity:false,maxSize:24});
  const gfx=this.make.graphics({x:0,y:0},false);gfx.lineStyle(5,0xffe628);gfx.beginPath();gfx.moveTo(0,9);gfx.lineTo(7,3);gfx.lineTo(14,15);gfx.lineTo(21,3);gfx.lineTo(27,9);gfx.strokePath();gfx.generateTexture('spark',28,18);gfx.clear();gfx.lineStyle(6,0xffe628);gfx.beginPath();gfx.moveTo(0,27);for(let x=10;x<340;x+=10)gfx.lineTo(x,x%20===0?10:44);gfx.strokePath();gfx.generateTexture('bolt',340,54);gfx.destroy();
  for(const [x,y,phase] of [[420,365,0],[805,350,2]]){const sprite=this.physics.add.image(x,y,'enemy').setDisplaySize(48,40);sprite.body!.setAllowGravity(false);sprite.body!.setImmovable(true);this.enemies.push({sprite,originX:x,originY:y,phase,hp:2});}
- this.physics.add.overlap(this.player,this.enemies.map(e=>e.sprite),()=>{if(!this.completed){this.player.setPosition(120,630).setVelocity(0);this.jumps=0;this.jumpUntil=0;}});
+ this.physics.add.overlap(this.player,this.enemies.map(e=>e.sprite),()=>{if(!this.completed&&!this.entering){this.player.setPosition(120,630).setVelocity(0);this.jumps=0;this.jumpUntil=0;}});
  this.physics.add.overlap(this.shots,this.enemies.map(e=>e.sprite),(shot,target)=>{const a=shot as Phaser.Physics.Arcade.Image;const enemy=this.enemies.find(e=>e.sprite===target);const state=this.activeShots.get(a);if(enemy&&enemy.sprite.active&&state&&!state.hit.has(enemy.sprite)){state.hit.add(enemy.sprite);enemy.hp-=state.spec.damage;if(enemy.hp<=0)enemy.sprite.disableBody(true,true);if(!state.spec.pierce){a.disableBody(true,true);this.activeShots.delete(a);}}});
  const startMusic=()=>{if(!this.sound.get('music'))this.sound.play('music',{loop:true,volume:.45});};this.input.keyboard!.once('keydown',startMusic);
  const report=()=>({...this.metrics.report(),durationMs:performance.now()-this.startedAt,loadMs:this.startedAt,heapBytes:(performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize??null});
@@ -59,7 +61,7 @@ export class PrototypeScene extends Phaser.Scene {
  this.startedAt=performance.now();this.sceneTimeStart=this.time.now;this.lastFrame=0;this.metrics.begin();this.events.on('shutdown',()=>{this.sound.stopAll();console.info(this.metrics.report());});}
  update(_time:number,delta:number){const now=performance.now();if(this.lastFrame)this.metrics.add(now-this.lastFrame);this.lastFrame=now;
 
- if(this.completed)return;
+ if(this.completed||this.entering)return;
  const hit=this.sky.update(_time-this.sceneTimeStart,delta,this.player.getBounds());this.skyGraphics.clear();for(const h of this.sky.items){if(h.y<0){if(Math.floor(_time/140)%2)this.skyGraphics.fillStyle(0xf7c45b).fillTriangle(h.x-12,112,h.x+12,112,h.x,130);}else{this.skyGraphics.fillStyle(0x968272).fillPoints([{x:h.x-12,y:h.y+9},{x:h.x-4,y:h.y},{x:h.x+10,y:h.y+5},{x:h.x+12,y:h.y+21},{x:h.x,y:h.y+28},{x:h.x-11,y:h.y+20}],true);this.skyGraphics.lineStyle(3,0xeec88b).lineBetween(h.x-4,h.y+2,h.x+8,h.y+7);}}if(hit){this.player.setPosition(120,630).setVelocity(0);this.jumps=0;this.jumpUntil=0;}
  if(this.player.y>=700){this.player.setPosition(120,630).setVelocity(0);this.jumps=0;this.jumpUntil=0;}
  for(const e of this.enemies){if(e.sprite.active){e.sprite.x=e.originX+Math.sin(_time*.001+e.phase)*85;e.sprite.y=e.originY+Math.sin(_time*.003+e.phase)*30;e.sprite.body!.updateFromGameObject();}}
@@ -68,6 +70,6 @@ export class PrototypeScene extends Phaser.Scene {
  // Benchmark fixture uses purchased level 1; full save/shop integration is separate.
  if(_time>=this.nextAttack&&(Phaser.Input.Keyboard.JustDown(k.X)||Phaser.Input.Keyboard.JustDown(k.J))){const spec=basic('Pikachu');fire(spec);this.nextAttack=_time+spec.cooldown;}
  if(_time>=this.nextSpecial&&(Phaser.Input.Keyboard.JustDown(k.C)||Phaser.Input.Keyboard.JustDown(k.K))){const spec=special('Pikachu',1);if(spec){fire(spec);this.nextSpecial=_time+spec.cooldown;}}
- if(this.collected===this.totalBalls){this.exit.setVisible(true);if(Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(),this.exit.getBounds())){this.completed=true;this.player.setVelocity(0);this.sound.stopAll();this.sound.play('victory');this.hud.setText('Nivell completat · F9 per veure mètriques');return;}}
+ if(this.collected===this.totalBalls){this.exit.reveal();if(Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(),this.exit.bounds)){this.entering=true;this.player.setVelocity(0);(this.player.body as Phaser.Physics.Arcade.Body).enable=false;this.exit.enter(this.player,()=>{this.completed=true;this.entering=false;this.sound.stopAll();this.sound.play('victory');this.hud.setText('Nivell completat · F9 per veure mètriques');});return;}}
  this.hud.setText(biomeFor(this.level).name+' · Nivell '+this.level+'\nPoké Balls '+this.collected+'/'+this.totalBalls+' · '+Math.round(this.game.loop.actualFps)+' FPS');}
 }
