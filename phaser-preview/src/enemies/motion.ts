@@ -10,10 +10,14 @@ export function advanceEnemy(q:EnemySpawn,m:EnemyMotion,player:{x:number;y:numbe
  let {x,y,dir,entering}=m;let alert=false;
  if(q.kind==='sine'){
  const speed=2.5*[.9,1,1.05,1,1.18,1.12][region]*mult*step,nx=x+dir*speed;
- if(entering){x=nx;if(x>=q.width/2&&x<=1024-q.width/2)entering=false;}
+ if(entering){
+ // A returning flyer must not pass through a platform near the screen edge.
+ if(clear(nx,y))x=nx;else{const choices=Array.from({length:31},(_,i)=>y+(i%2===0?1:-1)*Math.ceil(i/2)*4).filter(v=>v>=q.height/2&&v<=670-q.height/2&&clear(x,v)&&clear(nx,v));if(choices.length)y=choices[0];}
+ if(x>=q.width/2&&x<=1024-q.width/2)entering=false;
+ }
  else if(nx<q.width/2||nx>1024-q.width/2||!clear(nx,y)){dir=-dir;}else{x=nx;}
  const ny=q.y+Math.sin(now*[.003,.0024,.004,.0028,.0042,.0034][region]+q.phase)*[30,42,26,38,22,32][region];
- if(clear(x,ny))y=ny;
+ if(!entering&&clear(x,ny))y=ny;
  }else{
  const ground=q.kind==='ground_chaser',chaser=ground||q.kind==='chaser',dx=player.x-x;
  alert=chaser&&d==='dificil'&&Math.abs(dx)<=380*[.8,.9,1,.9,1.1,1.2][region]&&Math.abs(player.y-y)<=(ground?160:200);
