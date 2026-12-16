@@ -1,0 +1,2 @@
+export interface Platform {x:number;y:number;width:number;height:number}
+export const level1={id:1,region:0,platforms:[{x:0,y:670,width:1024,height:50},{x:195,y:540,width:220,height:30},{x:465,y:450,width:230,height:30},{x:715,y:540,width:200,height:30}],collectibles:[{x:275,y:512},{x:350,y:512},{x:530,y:422},{x:620,y:422},{x:780,y:512},{x:855,y:512},{x:420,y:642},{x:920,y:642}],exit:{x:965,y:594}} as const;
