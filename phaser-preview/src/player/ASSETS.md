@@ -1,0 +1,3 @@
+# Character asset contract
+Verified original sprites: Pikachu, Jolteon, Flareon. Planned but unavailable: Vaporeon, Leafeon, Umbreon.
+For each new character provide a transparent idle PNG, two or more distinct run frames, crouch, jump and attack frames where available. Do not silently substitute another character. Preserve source files, document facing direction, crop and normalize frames, and keep gameplay collision independent of animation. Register only after resources are available. P2 requires all six selectable and tested; P3 covers full animation/ability parity. No deployment from this branch.
