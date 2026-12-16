@@ -1,0 +1,3 @@
+import {it,expect} from 'vitest';import {ArenaCycle,damagedWidth} from '../src/bosses/arenaCycle';
+it('damages and temporarily hides ledges on normal',()=>{const a=new ArenaCycle('normal');expect(a.update(.76,0)).toBe('intact');expect(a.update(.75,1)).toBe('damaged');expect(damagedWidth(240)).toBe(132);expect(a.update(.6,8001)).toBe('warning');expect(a.update(.6,10501)).toBe('hidden');expect(a.update(.6,15501)).toBe('returning');expect(a.update(.6,17501)).toBe('damaged');});
+it('easy preserves platforms and defeat restores damaged ledges',()=>{expect(new ArenaCycle('facil').update(.1,99999)).toBe('intact');const a=new ArenaCycle('dificil');a.update(.7,0);a.update(.7,8000);a.update(.7,10500);expect(a.update(0,11000,true)).toBe('damaged');});
