@@ -1,0 +1,2 @@
+import {it,expect} from 'vitest';import {supportFor,palettes} from '../src/biomes/terrain';import {regionalPlatforms} from '../src/levels/regional';
+it('selects only supported platforms, with an open playable space',()=>{expect(palettes).toHaveLength(6);for(let level=1;level<=10;level++){const platforms=regionalPlatforms(level);const p=supportFor(platforms);if(p){expect(670-p.y-p.height).toBeGreaterThanOrEqual(90);expect(670-p.y-p.height).toBeLessThanOrEqual(250);expect(platforms.some(f=>f.y===670&&f.x<=p.x+14&&f.x+f.width>=p.x+p.width-14)).toBe(true);}}});
