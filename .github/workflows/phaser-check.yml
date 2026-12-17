@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -44,6 +44,7 @@ jobs:
           cp -r assets visual/visual_v7 game_visual/
           (cd game_visual && python smoke.py)
           rm -f game_visual/smoke.py game_visual/visual_*.json
+          python phaser-preview/browser/prepare_legacy.py game_visual/main.py
           python -m pygbag --build game_visual
       - uses: actions/upload-artifact@v4
         with:
@@ -66,7 +67,7 @@ jobs:
           name: phaser-preview
           path: phaser-preview/dist
       - working-directory: phaser-preview
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - working-directory: phaser-preview
         run: npx playwright install --with-deps chromium
       - name: Compare browser presentation cadence
