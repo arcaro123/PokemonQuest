@@ -16,7 +16,14 @@ const saved = (page: Page): Promise<Save> =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), saveKey);
 
 test('the default sanctuary has keyboard help and remembers mute across reloads', async ({ page }) => {
+  const background = page.waitForResponse(response => response.url().endsWith('/biomes/santuari.jpg'), {
+    timeout: 8000,
+  });
   await page.goto('/');
+  const image = await background;
+  expect(image.ok()).toBe(true);
+  expect(image.headers()['content-type']).toContain('image/jpeg');
+  await expect(page.locator('.sanctuary')).toHaveCSS('background-image', /santuari\.jpg/);
   await page.getByRole('button', { name: 'Silenciar so' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Activar so' })).toBeVisible();

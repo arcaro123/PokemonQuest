@@ -48,7 +48,10 @@ export function showMenu(save = readSave()) {
   root.classList.add('menu');
   root.replaceChildren(document.querySelector<HTMLTemplateElement>('#sanctuary')!.content.cloneNode(true));
   const get = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  get('.sanctuary').style.setProperty('--sanctuary', 'url("' + legacy('biomes/santuari.jpg') + '")');
+  // CSS resolves a relative custom property against the stylesheet's assets/
+  // folder. Resolve it against the game page first, including on nested paths.
+  const background = new URL(legacy('biomes/santuari.jpg'), document.baseURI);
+  get('.sanctuary').style.setProperty('--sanctuary', 'url("' + background.href + '")');
 
   const start = get<HTMLButtonElement>('#start');
   const resume = get<HTMLButtonElement>('#resume');
