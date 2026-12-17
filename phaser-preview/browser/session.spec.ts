@@ -146,3 +146,50 @@ test('a victory after dying earns a regular medal even when leaving during the f
   await expect(page.getByRole('button', { name: 'Medalles 1/6' })).toBeVisible();
   expect((await saved(page)).medals.normal).toEqual({ completed: true, noDeaths: false });
 });
+
+test('campaign switches preserve collected points and spent lives, and restore the active member', async ({
+  page,
+}) => {
+  const data = emptySave();
+  data.run = { level: 5, variant: 0, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
+  data.upgrades.Pikachu = { vida_extra: 2, cua: 1 };
+  data.upgrades.Jolteon = { cos_agil: 2, plasma: 2 };
+  data.upgrades.Flareon = { foc: 3 };
+  await start(page, data);
+  await page.evaluate(() => {
+    const { player, enemies, balls } = (window as any).__pq.scene;
+    for (const enemy of enemies) enemy.sprite.disableBody(true, true);
+    const ball = balls.getChildren()[0];
+    player.body.reset(ball.x, ball.y);
+  });
+  await expect.poll(async () => (await snapshot(page)).collected).toBe(1);
+  await page.evaluate(() => {
+    (window as any).__pq.scene.player.body.reset(500, 702);
+  });
+  await expect.poll(async () => (await snapshot(page)).lives).toBe(1);
+  await page.keyboard.press('2');
+  await page.keyboard.press('3');
+  expect(await snapshot(page)).toMatchObject({
+    character: 'Jolteon',
+    specialLevel: 2,
+    lives: 0,
+    collected: 1,
+    bodyWidth: 22,
+  });
+  const ready = () =>
+    page.waitForFunction(() => {
+      const scene = (window as any).__pq.scene;
+      return scene.playTime >= scene.switchReady;
+    });
+  await ready();
+  await page.keyboard.press('Tab');
+  expect(await snapshot(page)).toMatchObject({ character: 'Flareon', specialLevel: 3, pendingPoints: 1 });
+  await ready();
+  await page.keyboard.press('1');
+  expect(await snapshot(page)).toMatchObject({ character: 'Pikachu', specialLevel: 1, lives: 1, deaths: 1 });
+  await ready();
+  await page.keyboard.press('2');
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__pq?.ready);
+  expect(await snapshot(page)).toMatchObject({ level: 5, character: 'Jolteon', specialLevel: 2, deaths: 1 });
+});

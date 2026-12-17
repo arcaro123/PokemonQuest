@@ -1,2 +1,29 @@
-# Migration baseline
-Source: 736b613ec72a3105213aafed21a05d0f82e3e680, five commits ahead of main. Python untouched. Existing visual/main.py: 7335 lines. 10 routes + Giratina, three installed player sprites, optional three extra sprites not in tree, enemy patrol/sine/chaser/ground_chaser, shop upgrades, medals, records, audio, exit and hazards. Legacy storage keys in src/saves/legacy.ts. No new art or audio introduced; existing asset provenance must be reviewed before preview publication. Current scene is an incomplete engineering prototype, not parity: original background, sprites, terrain tiles, collectibles and keyboard movement only. Exact V1-V10 procedural terrain, enemies, combat, door, music and full HUD remain to be ported before comparative acceptance. No performance measurements yet. Gate: equivalent level, same machine/browser, fixed input replay, warm/cold loads, three runs of >=60 seconds, FPS and p95/p99 frame times, >50ms spikes, memory where supported and input-to-visible latency. No merge or deployment. CI only builds artifact.
+# Phaser migration status
+
+The development build lives in `phaser-preview/` on `migration-phaser`. The Pygame games, their storage keys, the website and the Pages deployment are separate. Run these commands in this directory with Node 22 or newer.
+
+```sh
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+Set `PQ_CHROMIUM` to an installed Chromium executable to use that binary. See [BENCHMARK.md](BENCHMARK.md) for the paired test, which also needs an isolated Pygbag build.
+
+## Play and persistence
+
+- Open the root to choose a difficulty, buy upgrades, view records and medals, or start or resume a campaign. The game requires a keyboard. The menus work on touch devices.
+- Move with A/D or the horizontal arrows. Jump with Space, W or Up. Press twice to double jump. Down or S crouches. Down + Space drops through a ledge. Buy the last upgrade for a character to enable the basic (X/J) and special (C/K) attacks.
+- Switch between installed characters with 1–3 or Tab. Each retains its remaining extra lives during the level. P or Esc pauses the scene. N toggles sound.
+- The campaign restores the saved level, layout variant, character, difficulty and cumulative death count. The current attempt restarts on reload. Reopening an old link cannot award points twice or skip a level.
+- Pickups are worth one point in levels 1–5 and two in levels 6–10, plus personal bonuses. Rapid pickups from the third onward add one point each. Enter the door to bank points. The end of a run awards a medal for the selected difficulty. TOP requires zero deaths, including revivals.
+- The first load on the same origin can read the original visual game's saved points, upgrades, records and medals. The classic profile is a fallback. Only `pokemonquest-phaser-v1` is written. A private preview on a different origin has separate browser storage.
+- A direct link such as `?level=3&variant=2` opens practice. It cannot grant campaign rewards. F9 puts timing diagnostics in the status bar.
+
+## Verification scope
+
+Unit tests cover level layouts, shop prices, movement modifiers, boss phases, rewards, profile validation and conversion. Playwright covers the menus, keyboard inputs, pause, attack damage, character collision sizes, deaths, retries and final medals. The eleven-level checkpoint test positions the player, disables regular enemies and applies damage through the boss health API. It verifies level transitions and persistence independently of encounter balance. Test-only scene access is injected into the Playwright response.
+
+Only the three available characters are enabled. See [the asset contract](src/player/ASSETS.md) for deferred frames and characters. The final set of regional enemy designs also awaits source art. Full difficulty balance, longer runs on different hardware and asset provenance remain open before release. Nothing on this branch deploys the Phaser build to Pages.
