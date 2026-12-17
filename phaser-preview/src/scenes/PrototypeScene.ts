@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ArenaPlatforms } from '../bosses/ArenaPlatforms';
 import { Giratina } from '../bosses/Giratina';
-import { writeSave, LevelRewards, awardMedal, submitRecord, type Save } from '../save/profile';
+import { writeSave, LevelRewards, awardMedal, submitRecord, eliminate, type Save } from '../save/profile';
 import { sanctuaryURL } from '../levels/routing';
 import { gameControls } from '../ui/gameControls';
 import { levelPanel } from '../ui/levelPanel';
@@ -68,7 +68,9 @@ export class PrototypeScene extends Phaser.Scene {
   private reserves = new Map<CharacterDefinition, number>();
   private switchReady = 0;
   private get team() {
-    return this.campaign ? Object.values(characters) : [this.character];
+    return this.campaign
+      ? Object.values(characters).filter((member) => !this.profile.run?.fallen?.includes(member.name))
+      : [this.character];
   }
   private selectTeammate(next: CharacterDefinition) {
     const run = this.profile.run;
@@ -79,6 +81,7 @@ export class PrototypeScene extends Phaser.Scene {
       this.gameOver ||
       this.controls.paused ||
       this.playTime < this.switchReady ||
+      run.fallen?.includes(next.name) ||
       next === this.character
     )
       return;
@@ -122,12 +125,13 @@ export class PrototypeScene extends Phaser.Scene {
     this.respawnShield = this.playTime + 2000;
     if (this.campaign && this.profile.run) {
       this.deaths = ++this.profile.run.deaths;
-      this.persist();
       if (!this.lives) {
         this.endRun();
         return;
       }
       this.lives--;
+      this.boss?.clearProjectiles();
+      this.persist();
     }
     this.player.setPosition(120, 630).setVelocity(0);
     this.player.body!.reset(120, 630);
@@ -211,24 +215,40 @@ export class PrototypeScene extends Phaser.Scene {
     this.player.setVelocity(0);
     this.sound.stopAll();
     this.cue('death', 0.5);
+    const remaining = eliminate(this.profile, this.boss?.health.hp);
+    const run = this.profile.run;
+    const variant = (this.variant + 1) % 3;
+    if (run) run.variant = variant;
+    this.persist();
+    const retry = (character: (typeof remaining)[number]) => {
+      if (!run) return;
+      run.character = character;
+      this.persist();
+      if (this.saved) location.replace(levelURL(location.href, this.level, variant));
+      else this.sanctuary();
+    };
+    const [first, second] = remaining;
     levelPanel(this, {
-      title: 'HAS CAIGUT',
+      title: first ? 'HA CAIGUT ' + this.character.name.toUpperCase() : 'FI DE LA PARTIDA',
       summary:
-        'Nivell ' + this.level + ' de 11  ·  Morts ' + this.deaths + '\nPunts desats ' + this.profile.points,
-      primary: 'Torna-ho a intentar',
-      proceed: () => {
-        const variant = (this.variant + 1) % 3;
-        if (this.profile.run) {
-          this.profile.run.variant = variant;
-          this.persist();
-        }
-        location.replace(levelURL(location.href, this.level, variant));
-      },
-      secondary: 'Santuari',
-      alternate: this.sanctuary,
-      footnote: this.saved
-        ? 'Els punts del nivell es guanyen en completar-lo.'
-        : 'No s’ha pogut desar el progrés.',
+        'Nivell ' +
+        this.level +
+        ' de 11  ·  Morts ' +
+        this.deaths +
+        '\n' +
+        (first ? 'Tria qui continua la partida' : 'Punts desats ' + this.profile.points),
+      primary: first ? 'Continuar amb ' + first : 'Torna al santuari',
+      proceed: first ? () => retry(first) : this.sanctuary,
+      secondary: second ? 'Continuar amb ' + second : undefined,
+      alternate: second ? () => retry(second) : undefined,
+      escape: first ? this.sanctuary : undefined,
+      footnote: !this.saved
+        ? 'No s’ha pogut desar el progrés.'
+        : !first
+          ? 'Conserves els punts, les millores i les medalles.'
+          : (this.boss
+              ? 'Vida restant del cap final ' + this.boss.health.hp
+              : 'Tornaràs a començar el nivell') + '  ·  Esc per tornar al santuari',
     });
   }
   // Crouching affects damage, without moving the feet or resizing platform collisions.
@@ -446,15 +466,16 @@ export class PrototypeScene extends Phaser.Scene {
       const select = (event: KeyboardEvent) => {
         if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         if (event.target !== document.body && event.target !== this.game.canvas) return;
-        const index =
+        // Numeric shortcuts retain their slots even when a teammate has fallen.
+        const target =
           event.code === 'Tab'
-            ? (team.indexOf(this.character) + 1) % team.length
+            ? team[(team.indexOf(this.character) + 1) % team.length]
             : /^Digit[1-3]$/.test(event.code)
-              ? Number(event.code.at(-1)) - 1
-              : -1;
-        if (!team[index] || this.controls.paused || this.gameOver || this.result) return;
-        if (event.code === 'Tab') event.preventDefault();
-        this.selectTeammate(team[index]);
+              ? Object.values(characters)[Number(event.code.at(-1)) - 1]
+              : undefined;
+        if (!target || this.controls.paused || this.gameOver || this.result) return;
+        if (event.code === 'Tab' && team.length > 1) event.preventDefault();
+        this.selectTeammate(target);
       };
       window.addEventListener('keydown', select);
       this.events.once('shutdown', () => window.removeEventListener('keydown', select));
@@ -532,7 +553,8 @@ export class PrototypeScene extends Phaser.Scene {
       }
     }
     if (this.level !== 11) this.exit = new ExitGate(this, exit, biomeFor(this.level).region);
-    else this.boss = new Giratina(this, this.difficulty);
+    else
+      this.boss = new Giratina(this, this.difficulty, this.campaign ? this.profile.run?.bossHp : undefined);
     this.effects = new CombatEffects(this);
     this.skyGraphics = this.add.graphics().setDepth(5);
     this.shots = this.physics.add.group({ allowGravity: false, maxSize: 24 });
@@ -629,7 +651,11 @@ export class PrototypeScene extends Phaser.Scene {
     document.querySelector('#status')!.textContent =
       biomeFor(this.level).name +
       '  ·  ' +
-      (this.campaign ? '1, 2, 3 o Tab per canviar de personatge' : 'Pràctica');
+      (this.campaign
+        ? this.team
+            .map((member) => Object.values(characters).indexOf(member) + 1 + ' ' + member.name)
+            .join(' · ')
+        : 'Pràctica');
     this.controls = gameControls(
       this,
       () => !this.result && !this.gameOver,
@@ -973,6 +999,7 @@ export class PrototypeScene extends Phaser.Scene {
       ) {
         this.stompAt = _time + 550;
         this.boss.hit(1 + this.ability.bossBonus, _time);
+        this.boss.clearProjectiles();
         this.player.setVelocityY(this.ability.bounce);
         this.respawnShield = Math.max(this.respawnShield, _time + 350);
         this.jumps = 1;
@@ -983,16 +1010,19 @@ export class PrototypeScene extends Phaser.Scene {
         this.boss.health.deadAt !== null,
         this.player,
       );
+      let bossHit = false;
       this.boss.update(
         _time,
         delta,
         this.player,
         () => {
-          this.hurt();
+          bossHit = true;
         },
         () => this.finishLevel(),
         this.damageBounds(),
       );
+      // Resolve revivals after the boss finishes filtering its projectiles.
+      if (bossHit) this.hurt();
       if (this.gameOver || this.completed) return;
       for (const [shot, state] of this.activeShots) {
         if (this.boss.hitMinion(shot.getBounds())) {

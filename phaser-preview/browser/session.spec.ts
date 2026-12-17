@@ -61,11 +61,13 @@ test('pause freezes play time, cooldowns and position, mute survives a death and
   expect(await snapshot(page)).toMatchObject({
     level: 5,
     deaths: 2,
-    lives: 1,
+    character: 'Jolteon',
+    lives: 0,
     gameOver: false,
     muted: true,
     pendingPoints: 0,
   });
+  expect((await saved(page)).run?.fallen).toEqual(['Pikachu']);
   await page.getByRole('button', { name: 'Santuari' }).click();
   await expect(page.getByRole('button', { name: 'Continuar · nivell 5' })).toBeVisible();
   expect((await saved(page)).medals.normal).toEqual({ completed: false, noDeaths: false });
@@ -192,4 +194,83 @@ test('campaign switches preserve collected points and spent lives, and restore t
   await page.reload();
   await page.waitForFunction(() => (window as any).__pq?.ready);
   expect(await snapshot(page)).toMatchObject({ level: 5, character: 'Jolteon', specialLevel: 2, deaths: 1 });
+});
+
+test('reserves inherit the final encounter and losing the last member ends only the campaign', async ({
+  page,
+}) => {
+  const data = emptySave();
+  data.run = { level: 11, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
+  data.points = 45;
+  data.upgrades.Jolteon = { plasma: 1 };
+  data.medals.facil.completed = true;
+  await start(page, data);
+
+  const lose = async () => {
+    await page.evaluate(() => {
+      const { player, boss } = (window as any).__pq.scene;
+      player.body.reset(boss.sprite.x, 655);
+    });
+    await page.waitForFunction(() => (window as any).__pq.snapshot().gameOver);
+  };
+  const retry = async (key: string, character: string) => {
+    await page.keyboard.press(key);
+    await page.waitForFunction((name) => {
+      const state = (window as any).__pq?.snapshot();
+      return state?.character === name && state.grounded && !state.gameOver;
+    }, character);
+    expect((await snapshot(page)).boss).toMatchObject({ hp: 10, phase: 2, arenaStage: 'damaged' });
+    await page.keyboard.press('1');
+    expect((await snapshot(page)).character).toBe(character);
+  };
+  await page.evaluate(() => {
+    const { boss, playTime } = (window as any).__pq.scene;
+    boss.hit(12, playTime);
+  });
+  await page.waitForFunction(() => {
+    const game = (window as any).__pq.scene;
+    return game.playTime >= game.boss.health.roarUntil;
+  });
+  await lose();
+  expect((await saved(page)).run).toMatchObject({ fallen: ['Pikachu'], bossHp: 10, deaths: 1 });
+  await retry('b', 'Flareon');
+  await lose();
+  expect((await saved(page)).run).toMatchObject({ fallen: ['Pikachu', 'Flareon'], deaths: 2 });
+  await retry('Enter', 'Jolteon');
+  await page.keyboard.press('Tab');
+  expect((await snapshot(page)).character).toBe('Jolteon');
+  await lose();
+  expect(await saved(page)).toEqual({ ...data, run: null });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Nova partida' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Continuar · nivell/ })).toHaveCount(0);
+});
+
+test('reviving after a projectile hit clears other incoming shots', async ({ page }) => {
+  const data = emptySave();
+  data.run = { level: 11, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
+  data.upgrades.Pikachu = { vida_extra: 1 };
+  await start(page, data);
+  await page.waitForFunction(() => (window as any).__pq.snapshot().grounded);
+  await page.evaluate(() => {
+    const { boss, player, playTime } = (window as any).__pq.scene;
+    const projectile = {
+      x: player.x,
+      y: player.y,
+      size: 12,
+      vx: 0,
+      vy: 0,
+      until: playTime + 3000,
+      warnUntil: 0,
+      homingUntil: 0,
+    };
+    boss.shots.push({ ...projectile, x: player.x + 120 }, projectile);
+  });
+  await expect.poll(async () => (await snapshot(page)).deaths).toBe(1);
+  expect(await snapshot(page)).toMatchObject({
+    lives: 0,
+    gameOver: false,
+    boss: { projectiles: 0, hp: 22 },
+  });
+  expect((await saved(page)).run).toMatchObject({ character: 'Pikachu', deaths: 1 });
 });

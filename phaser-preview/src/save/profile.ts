@@ -1,6 +1,8 @@
 import type {CharacterName} from '../combat/attacks';
 import type {Difficulty} from '../enemies/roster';
+import {bossHP} from '../bosses/model';
 import {FINAL_LEVEL} from '../levels/progression';
+import {characters} from '../player/characters';
 import {legacyProfile} from '../saves/legacy';
 
 export type Upgrade = {id: string; name: string; description: string; costs: number[]};
@@ -41,7 +43,15 @@ export const specialId: Record<CharacterName, string> = {Pikachu: 'cua', Jolteon
 
 const difficulties = ['facil', 'normal', 'dificil'] as const;
 type Medal = {completed: boolean; noDeaths: boolean};
-type Run = {level: number; variant?: number; deaths: number; difficulty: Difficulty; character: CharacterName};
+type Run = {
+  level: number;
+  variant?: number;
+  deaths: number;
+  difficulty: Difficulty;
+  character: CharacterName;
+  fallen?: CharacterName[];
+  bossHp?: number;
+};
 
 export interface Save {
   points: number;
@@ -100,15 +110,47 @@ function counter(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function enabled(name: unknown): name is CharacterName {
+  return typeof name === 'string' && Object.hasOwn(characters, name);
+}
+
+function validBossHp(run: Run, hp: unknown): hp is number {
+  return run.level === FINAL_LEVEL && counter(hp) && hp > 0 && hp <= bossHP(run.difficulty);
+}
+
 function readRun(data: unknown): Run | null {
-  const {level, variant, deaths, difficulty, character} = fields(data);
+  const {level, variant, deaths, difficulty, character, fallen, bossHp} = fields(data);
   if (!counter(level) || level < 1 || level > FINAL_LEVEL || !counter(deaths) ||
-      !difficulties.some(d => d === difficulty) || typeof character !== 'string' || !Object.hasOwn(upgrades, character)) {
+      !difficulties.some(d => d === difficulty) || !enabled(character)) {
     return null;
   }
-  const run: Run = {level, deaths, difficulty: difficulty as Difficulty, character: character as CharacterName};
+  const run: Run = {level, deaths, difficulty: difficulty as Difficulty, character};
   if (counter(variant) && variant <= 2) run.variant = variant;
+  if (Array.isArray(fallen)) {
+    const names = new Set(fallen.filter(enabled));
+    names.delete(character);
+    if (names.size) run.fallen = [...names];
+  }
+  if (validBossHp(run, bossHp)) run.bossHp = bossHp;
   return run;
+}
+
+// The scene counts deaths, including revivals. Only a final life consumes a teammate.
+export function eliminate(save: Save, bossHp?: number): CharacterName[] {
+  const run = save.run;
+  if (!run) return [];
+  const fallen = new Set(run.fallen);
+  fallen.add(run.character);
+  const remaining = Object.values(characters).map(c => c.name).filter(name => !fallen.has(name));
+  if (!remaining.length) {
+    save.run = null;
+    return [];
+  }
+  run.fallen = [...fallen];
+  run.character = remaining[0];
+  if (validBossHp(run, bossHp)) run.bossHp = bossHp;
+  else delete run.bossHp;
+  return remaining;
 }
 
 export function readSave(): Save {

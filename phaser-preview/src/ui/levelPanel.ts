@@ -7,6 +7,7 @@ interface Panel {
   proceed: () => void;
   secondary?: string;
   alternate?: () => void;
+  escape?: () => void;
   footnote: string;
 }
 
@@ -50,13 +51,17 @@ export function levelPanel(scene: Phaser.Scene, options: Panel) {
     root.add([bg, text(y, label, 18, '#fff4db', true)]);
   };
   button(options.alternate ? 19 : 44, options.primary + '  ·  Enter', true, options.proceed);
-  if (options.secondary && options.alternate) button(80, options.secondary, false, options.alternate);
+  if (options.secondary && options.alternate)
+    button(80, options.secondary + '  ·  B', false, options.alternate);
   root.add(text(134, options.footnote, 15, '#b7c8dc'));
   root.setAlpha(0);
   scene.tweens.add({ targets: root, alpha: 1, duration: 230 });
-  const proceed = (event: KeyboardEvent) => {
-    if (!event.repeat) once(options.proceed);
+  const choose = (event: KeyboardEvent) => {
+    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.code === 'Enter' || event.code === 'NumpadEnter') once(options.proceed);
+    if (event.code === 'KeyB' && options.alternate) once(options.alternate);
+    if (event.code === 'Escape' && options.escape) once(options.escape);
   };
-  scene.input.keyboard!.on('keydown-ENTER', proceed);
-  scene.events.once('shutdown', () => scene.input.keyboard?.off('keydown-ENTER', proceed));
+  scene.input.keyboard!.on('keydown', choose);
+  scene.events.once('shutdown', () => scene.input.keyboard?.off('keydown', choose));
 }
