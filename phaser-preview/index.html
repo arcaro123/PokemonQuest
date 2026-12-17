@@ -1,1 +1,108 @@
-<!doctype html><html lang="ca"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PokémonQuest</title><style>body{margin:0;background:#121923;color:#eee;font:16px system-ui}#game{width:100%;height:calc(100vh - 48px)}#status{padding:10px;text-align:center}canvas{image-rendering:pixelated}button,select{font:inherit;color:#f5e8cb;background:#293b4e;border:1px solid #718094;border-radius:6px;padding:10px 16px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:hover:not(:disabled),button.chosen{border-color:#e3c180;background:#40556a}.menu{box-sizing:border-box;height:auto!important;max-width:1000px;margin:auto;padding:28px;display:grid;gap:14px}.menu header{background:linear-gradient(120deg,#223149,#374052);border:1px solid #77684b;padding:24px;border-radius:10px}.menu h1{font-size:38px;margin:6px 0;color:#f3d28b}.menu h2,.menu h3,.menu p{margin:6px 0}.menu small{letter-spacing:3px;color:#c9b17c}.picks,.menu-actions{display:flex;gap:12px;flex-wrap:wrap}.picks button{flex:1;display:grid;justify-items:center;gap:7px}.picks img{width:68px;height:68px;object-fit:contain;image-rendering:pixelated}.shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.shop article,.medals,.menu-bar{padding:14px;border:1px solid #46566a;border-radius:8px;background:#1c2938}.shop p{min-height:44px;color:#b8c5d3}.menu-bar{color:#f3d28b}.nav{position:fixed;left:8px;top:3px;z-index:10;font-size:13px;padding:5px 10px}</style></head><body><div id="status">PokémonQuest · versió de desenvolupament · teclat</div><div id="game"></div><label style="position:fixed;right:12px;top:10px">Personatge <select id="character"><option>Pikachu</option><option>Jolteon</option><option>Flareon</option></select></label><script>const choice=document.getElementById("character");const url=new URL(location.href);choice.value=[...choice.options].find(o=>!o.disabled&&o.value.toLowerCase()===url.searchParams.get("character")?.toLowerCase())?.value??"Pikachu";choice.onchange=()=>{url.searchParams.set("character",choice.value);location.href=url.href};</script><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b1720">
+    <title>PokémonQuest</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/src/ui/menu.css">
+  </head>
+  <body>
+    <div id="status" role="status">PokémonQuest · versió de desenvolupament · teclat</div>
+    <main id="game"></main>
+    <label class="prototype-picker">Personatge
+      <select id="character">
+        <option>Pikachu</option><option>Jolteon</option><option>Flareon</option>
+      </select>
+    </label>
+    <script>
+      const choice = document.getElementById('character');
+      const url = new URL(location.href);
+      choice.parentElement.hidden = url.searchParams.get('campaign') === '1' || url.searchParams.get('menu') === '1';
+      choice.value = [...choice.options].find(o => o.value.toLowerCase() === url.searchParams.get('character')?.toLowerCase())?.value ?? 'Pikachu';
+      choice.onchange = () => {
+        url.searchParams.set('character', choice.value);
+        location.assign(url.href);
+      };
+    </script>
+    <template id="sanctuary">
+      <header>
+        <h1>PokémonQuest</h1>
+        <button class="medals" aria-haspopup="dialog">Medalles <span id="medal-count"></span></button>
+        <button id="help" aria-haspopup="dialog">Com es juga</button>
+        <button id="sound"></button>
+      </header>
+      <p role="alert" id="save-error"></p>
+      <section class="sanctuary" aria-labelledby="sanctuary-title">
+        <div class="summary">
+          <div class="eyebrow" id="progress"></div>
+          <h2 id="sanctuary-title">Santuari</h2>
+          <p id="run-details"></p>
+          <button class="primary" id="resume" hidden></button>
+        </div>
+        <div class="setup">
+          <div class="eyebrow" id="pick-label">Tria el personatge</div>
+          <div class="picks" role="group" aria-labelledby="pick-label"></div>
+          <div class="menu-actions">
+            <label>Dificultat <select id="difficulty"></select></label>
+            <button id="start" class="primary">Nova partida</button>
+          </div>
+          <p id="keyboard-note" hidden>Per jugar, necessites un ordinador amb teclat.</p>
+        </div>
+      </section>
+      <section aria-labelledby="shop-title">
+        <div class="shop-header">
+          <h2 id="shop-title">Botiga <span id="owner"></span></h2>
+          <div class="menu-bar"></div>
+        </div>
+        <p id="notice" role="status"></p>
+        <div class="shop"></div>
+      </section>
+      <footer>
+        <span>El progrés es desa en aquest navegador.</span>
+        <button id="credits" aria-haspopup="dialog">Crèdits</button>
+      </footer>
+      <dialog id="instructions" aria-labelledby="help-title">
+        <form method="dialog"><h2 id="help-title">Com es juga</h2><button>Tancar</button></form>
+        <p>Recull totes les Poké Balls i travessa la porta. Al nivell 11, derrota el cap final.</p>
+        <dl>
+          <dt>Moure’s</dt><dd>A / D o ← / →</dd>
+          <dt>Saltar</dt><dd>W, Espai o ↑. Torna a prémer per fer el doble salt.</dd>
+          <dt>Ajupir-se</dt><dd>S o ↓</dd>
+          <dt>Baixar d’una plataforma</dt><dd>↓ + Espai</dd>
+          <dt>Atacar</dt><dd>X o J</dd>
+          <dt>Atac especial</dt><dd>C o K</dd>
+          <dt>Pausa</dt><dd>P o Esc</dd>
+          <dt>Activar o silenciar el so</dt><dd>N</dd>
+        </dl>
+        <p>Salta sobre els enemics per fer-los mal. Per desbloquejar els dos atacs, compra la cinquena habilitat del personatge.</p>
+        <p>Els punts de les Poké Balls se sumen al saldo quan completes el nivell. Les millores es conserven entre partides.</p>
+      </dialog>
+      <dialog id="awards" aria-labelledby="medals-title">
+        <form method="dialog"><h2 id="medals-title">Medalles</h2><button>Tancar</button></form>
+        <p>Guanya una medalla per cada dificultat que completis. Si acabes tota l’aventura sense morir, també guanyes la medalla TOP. Reviure amb una vida extra compta com una mort.</p>
+        <table>
+          <thead><tr><th>Dificultat</th><th>Victòria</th><th>TOP</th></tr></thead>
+          <tbody id="medal-list"></tbody>
+        </table>
+        <h3>Millors temps</h3>
+        <table>
+          <thead><tr><th>Nivell</th><th>Fàcil</th><th>Normal</th><th>Difícil</th></tr></thead>
+          <tbody id="records"></tbody>
+        </table>
+      </dialog>
+      <dialog id="about" aria-labelledby="credits-title">
+        <form method="dialog"><h2 id="credits-title">Crèdits</h2><button>Tancar</button></form>
+        <dl>
+          <dt>Creadors</dt><dd>Arnau, Moha i Sergio</dd>
+          <dt>Disseny</dt><dd>Arnau i Moha</dd>
+          <dt>Codi</dt><dd>Arnau, Sergio i Xavi</dd>
+          <dt>Música</dt><dd>TikTok i músiques sense copyright</dd>
+        </dl>
+        <p>Projecte fet per fans, sense afiliació amb Nintendo, Game Freak ni The Pokémon Company.</p>
+      </dialog>
+    </template>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

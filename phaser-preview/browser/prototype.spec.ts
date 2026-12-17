@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {writeFileSync,mkdirSync} from 'node:fs';
 test('real browser prototype movement and evidence',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/');await expect(page.locator('canvas')).toBeVisible();
+ await page.goto('/?level=1');await expect(page.locator('canvas')).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>Boolean((window as any).__pq?.ready))).toBe(true);
  const snapshot=()=>page.evaluate(()=> (window as any).__pq.snapshot());
  const initial=await snapshot();await page.keyboard.down('ArrowRight');await page.waitForTimeout(300);await page.keyboard.up('ArrowRight');const moved=await snapshot();expect(moved.x).toBeGreaterThan(initial.x+20);

@@ -1,0 +1,148 @@
+import { test, expect, type Page } from '@playwright/test';
+import { captureScene } from './scene-fixture';
+import { emptySave, saveKey, type Save } from '../src/save/profile';
+
+async function start(page: Page, save: Save) {
+  await captureScene(page);
+  await page.addInitScript(
+    ({ key, data }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(data));
+    },
+    { key: saveKey, data: save },
+  );
+  await page.goto('/?campaign=1&level=11&difficulty=dificil&specialLevel=3');
+  await page.waitForFunction(() => (window as any).__pq?.ready);
+}
+
+const snapshot = (page: Page) => page.evaluate(() => (window as any).__pq.snapshot());
+const saved = (page: Page): Promise<Save> =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), saveKey);
+
+test('pause freezes play time, cooldowns and position, mute survives a death and retry', async ({ page }) => {
+  const data = emptySave();
+  data.run = { level: 5, variant: 0, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
+  data.points = 34;
+  data.upgrades.Pikachu = { vida_extra: 1, triple_salt: 1 };
+  await start(page, data);
+  await page.keyboard.press('p');
+  const paused = await snapshot(page);
+  expect(paused).toMatchObject({ paused: true, level: 5, variant: 0, specialLevel: 0, lives: 1, deaths: 0 });
+  await page.keyboard.press('n');
+  await page.waitForTimeout(300);
+  expect(await snapshot(page)).toMatchObject({ elapsedMs: paused.elapsedMs, y: paused.y, muted: true });
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await snapshot(page)).grounded).toBe(true);
+  await page.keyboard.press('x');
+  await page.keyboard.press('c');
+  for (const jumps of [1, 2, 3]) {
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await snapshot(page)).jumps, { intervals: [16, 24, 40] }).toBe(jumps);
+  }
+  expect((await snapshot(page)).attackCount).toBe(0);
+  // Fall into a real gap. An immediate second fall is shielded.
+  const gap = () =>
+    page.evaluate(() => {
+      (window as any).__pq.scene.player.body.reset(500, 702);
+    });
+  await gap();
+  await expect.poll(async () => (await snapshot(page)).deaths).toBe(1);
+  await gap();
+  await page.waitForTimeout(150);
+  expect(await snapshot(page)).toMatchObject({ lives: 0, deaths: 1, gameOver: false });
+  await page.waitForFunction(() => {
+    const game = (window as any).__pq.scene;
+    return game.playTime >= game.respawnShield;
+  });
+  await gap();
+  await page.waitForFunction(() => (window as any).__pq.snapshot().gameOver);
+  expect(await saved(page)).toMatchObject({ muted: true, points: 34, run: { level: 5, deaths: 2 } });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => (window as any).__pq?.snapshot().variant === 1);
+  expect(await snapshot(page)).toMatchObject({
+    level: 5,
+    deaths: 2,
+    lives: 1,
+    gameOver: false,
+    muted: true,
+    pendingPoints: 0,
+  });
+  await page.getByRole('button', { name: 'Santuari' }).click();
+  await expect(page.getByRole('button', { name: 'Continuar · nivell 5' })).toBeVisible();
+  expect((await saved(page)).medals.normal).toEqual({ completed: false, noDeaths: false });
+});
+
+test('purchased speed, smaller body and magnet work in a campaign', async ({ page }) => {
+  const data = emptySave();
+  data.run = { level: 1, character: 'Jolteon', difficulty: 'facil', deaths: 0 };
+  data.upgrades.Jolteon = { velocitat: 3, cos_agil: 2, imant: 3, planeig: 2 };
+  await start(page, data);
+  await page.keyboard.down('d');
+  await expect.poll(async () => (await snapshot(page)).vx).toBe(540);
+  await page.keyboard.up('d');
+  expect((await snapshot(page)).bodyWidth).toBeCloseTo(22);
+  await page.evaluate(() => {
+    const { balls, player } = (window as any).__pq.scene;
+    const ball = balls.getChildren().find((b: any) => b.active);
+    player.body.reset(ball.x + 52, ball.y);
+  });
+  await expect.poll(async () => (await snapshot(page)).pendingPoints).toBeGreaterThan(0);
+  expect((await saved(page)).points).toBe(0);
+});
+
+test('a purchased basic attack deals upgraded damage without changing checkpoint or deaths', async ({
+  page,
+}) => {
+  const data = emptySave();
+  data.run = { level: 11, character: 'Flareon', difficulty: 'normal', deaths: 1 };
+  data.upgrades.Flareon = { foc: 2, mal_boss: 2 };
+  await start(page, data);
+  await page.evaluate(() => (window as any).__pq.scene.player.body.reset(385, 650));
+  await page.keyboard.press('x', { delay: 80 });
+  await expect.poll(async () => (await snapshot(page)).boss.hp).toBe(19);
+  await page.keyboard.press('c', { delay: 80 });
+  await expect.poll(async () => (await snapshot(page)).boss.hp).toBe(15);
+  expect((await saved(page)).run).toMatchObject({ level: 11, deaths: 1 });
+});
+
+test('quick taps damage a patrol and a reused projectile takes the new attack size', async ({ page }) => {
+  const data = emptySave();
+  data.run = { level: 1, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
+  data.upgrades.Pikachu = { cua: 3 };
+  await start(page, data);
+  await page.evaluate(() => {
+    const { player, enemies } = (window as any).__pq.scene;
+    const patrol = enemies.find((e: any) => e.spawn.kind === 'patrol');
+    // Keep the aim level while the patrol moves and genuine key events fire both attacks.
+    player.body.reset(375, patrol.sprite.y);
+    player.body.setAllowGravity(false);
+  });
+  const patrolHP = async () => (await snapshot(page)).enemies.find((e: any) => e.kind === 'patrol').hp;
+  expect(await patrolHP()).toBe(3);
+  await page.keyboard.press('x');
+  await expect.poll(patrolHP).toBe(2);
+  await page.keyboard.press('c');
+  await expect.poll(patrolHP).toBeLessThanOrEqual(0);
+  expect(
+    await page.evaluate(() => {
+      const shots = (window as any).__pq.scene.shots.getChildren();
+      return shots.map((s: any) => Math.round(s.body.width));
+    }),
+  ).toEqual([340]);
+});
+
+test('a victory after dying earns a regular medal even when leaving during the final animation', async ({
+  page,
+}) => {
+  const data = emptySave();
+  data.run = { level: 11, character: 'Flareon', difficulty: 'normal', deaths: 1 };
+  await start(page, data);
+  await page.evaluate(() => {
+    const scene = (window as any).__pq.scene;
+    scene.boss.hit(22, scene.playTime);
+  });
+  await expect.poll(async () => (await saved(page)).run, { timeout: 2000 }).toBeNull();
+  expect((await snapshot(page)).complete).toBe(false);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Medalles 1/6' })).toBeVisible();
+  expect((await saved(page)).medals.normal).toEqual({ completed: true, noDeaths: false });
+});

@@ -1,20 +1,200 @@
 import type {CharacterName} from '../combat/attacks';
 import type {Difficulty} from '../enemies/roster';
-export type Upgrade={id:string;name:string;description:string;costs:number[]};
-const item=(id:string,name:string,description:string,costs:number[]):Upgrade=>({id,name,description,costs:costs.map(c=>{const n=c*2.5;return n%1===.5?Math.floor(n/2)*2+(Math.floor(n)%2===1?2:0):n;})});
-export const upgrades:Record<CharacterName,Upgrade[]>={
- Pikachu:[item('triple_salt','Triple salt','Un tercer salt a l’aire',[8]),item('punts_extra','Punts extra','Punts addicionals per Poké Ball',[6,12]),item('rebot','Rebot elèctric','Rebot més alt sobre el boss',[5,10]),item('vida_extra','Vida extra','Revius sense perdre el nivell',[12,20]),item('cua','Llamp elèctric','Desbloqueja i millora els atacs',[10,18,28])],
- Jolteon:[item('velocitat','Més ràpid','Més velocitat de moviment',[5,10,15]),item('planeig','Planeig','Caiguda més lenta',[6,12]),item('cos_agil','Cos àgil','Col·lisió més petita',[7,14]),item('imant','Imant','Atrau les Poké Balls',[5,10,15]),item('plasma','Ona de plasma','Desbloqueja i millora els atacs',[10,18,28])],
- Flareon:[item('salt_alt','Salt alt','Primer salt més potent',[5,10,15]),item('doble_fort','Doble salt potent','Segon salt més potent',[6,12]),item('mal_boss','Foc intens','Dany addicional al boss',[12,22]),item('enemics_lents','Enemics lents','Redueix velocitat enemiga',[5,10]),item('foc','Cometa de foc','Desbloqueja i millora els atacs',[10,18,28])]
+import {FINAL_LEVEL} from '../levels/progression';
+import {legacyProfile} from '../saves/legacy';
+
+export type Upgrade = {id: string; name: string; description: string; costs: number[]};
+
+function item(id: string, name: string, description: string, baseCosts: number[]): Upgrade {
+  // Python's round(base * 2.5) chooses the even neighbour on a tie.
+  const costs = baseCosts.map(base => {
+    const price = base * 2.5;
+    return Number.isInteger(price) ? price : 2 * Math.round(price / 2);
+  });
+  return {id, name, description, costs};
+}
+
+export const upgrades: Record<CharacterName, Upgrade[]> = {
+  Pikachu: [
+    item('triple_salt', 'Triple salt', 'Un tercer salt a l’aire', [8]),
+    item('punts_extra', 'Punts extra', '+1 punt per Poké Ball per cada millora', [6, 12]),
+    item('rebot', 'Rebot elèctric', 'Rebot més alt en trepitjar el cap final', [5, 10]),
+    item('vida_extra', 'Vida extra', 'Una vida més per nivell. Reviure compta com a mort.', [12, 20]),
+    item('cua', 'Llamp elèctric', 'Desbloqueja i millora els atacs', [10, 18, 28])
+  ],
+  Jolteon: [
+    item('velocitat', 'Més ràpid', 'Més velocitat de moviment', [5, 10, 15]),
+    item('planeig', 'Planeig', 'Caiguda més lenta', [6, 12]),
+    item('cos_agil', 'Cos àgil', 'Col·lisió més petita', [7, 14]),
+    item('imant', 'Imant', 'Atrau les Poké Balls', [5, 10, 15]),
+    item('plasma', 'Ona de plasma', 'Desbloqueja i millora els atacs', [10, 18, 28])
+  ],
+  Flareon: [
+    item('salt_alt', 'Salt alt', 'Primer salt més potent', [5, 10, 15]),
+    item('doble_fort', 'Doble salt potent', 'Segon salt més potent', [6, 12]),
+    item('mal_boss', 'Foc intens', 'Dany addicional al cap final', [12, 22]),
+    item('enemics_lents', 'Enemics lents', 'Redueix la velocitat dels enemics', [5, 10]),
+    item('foc', 'Cometa de foc', 'Desbloqueja i millora els atacs', [10, 18, 28])
+  ]
 };
-export const specialId:Record<CharacterName,string>={Pikachu:'cua',Jolteon:'plasma',Flareon:'foc'};
-type Medal={completed:boolean;noDeaths:boolean};
-export interface Save{points:number;upgrades:Partial<Record<CharacterName,Record<string,number>>>;medals:Record<Difficulty,Medal>;run:{level:number;deaths:number;difficulty:Difficulty;character:CharacterName}|null;muted:boolean}
-export const emptySave=():Save=>({points:0,upgrades:{},medals:{facil:{completed:false,noDeaths:false},normal:{completed:false,noDeaths:false},dificil:{completed:false,noDeaths:false}},run:null,muted:false});
-const key='pokemonquest-phaser-v1';
-export function readSave():Save{try{const raw=JSON.parse(localStorage.getItem(key)??'null');if(!raw||typeof raw!=='object')return emptySave();const s=emptySave();s.points=Number.isSafeInteger(raw.points)&&raw.points>=0?raw.points:0;s.muted=raw.muted===true;for(const c of Object.keys(upgrades) as CharacterName[])for(const u of upgrades[c]){const n=raw.upgrades?.[c]?.[u.id];if(Number.isInteger(n)&&n>=0&&n<=u.costs.length)(s.upgrades[c]??={})[u.id]=n;}for(const d of ['facil','normal','dificil'] as const){s.medals[d].completed=raw.medals?.[d]?.completed===true;s.medals[d].noDeaths=s.medals[d].completed&&raw.medals?.[d]?.noDeaths===true;}const r=raw.run;if(r&&Number.isInteger(r.level)&&r.level>=1&&r.level<=11&&Number.isSafeInteger(r.deaths)&&r.deaths>=0&&['facil','normal','dificil'].includes(r.difficulty)&&Object.hasOwn(upgrades,r.character))s.run=r;return s;}catch{return emptySave();}}
-export function writeSave(s:Save){try{localStorage.setItem(key,JSON.stringify(s));return true;}catch{return false;}}
-export const rank=(s:Save,c:CharacterName,id:string)=>s.upgrades[c]?.[id]??0;
-export function purchase(s:Save,c:CharacterName,id:string){const u=upgrades[c].find(u=>u.id===id),n=rank(s,c,id);if(!u||n>=u.costs.length||s.points<u.costs[n])return false;s.points-=u.costs[n];(s.upgrades[c]??={})[id]=n+1;return true;}
-export function reward(s:Save,level:number,c:CharacterName){s.points+=(level<=5?1:2)+(c==='Pikachu'?rank(s,c,'punts_extra'):0);}
-export function awardMedal(s:Save,d:Difficulty){s.medals[d].completed=true;if(s.run?.deaths===0)s.medals[d].noDeaths=true;s.run=null;}
+export const specialId: Record<CharacterName, string> = {Pikachu: 'cua', Jolteon: 'plasma', Flareon: 'foc'};
+
+const difficulties = ['facil', 'normal', 'dificil'] as const;
+type Medal = {completed: boolean; noDeaths: boolean};
+type Run = {level: number; variant?: number; deaths: number; difficulty: Difficulty; character: CharacterName};
+
+export interface Save {
+  points: number;
+  upgrades: Partial<Record<CharacterName, Record<string, number>>>;
+  medals: Record<Difficulty, Medal>;
+  records: Record<string, number>;
+  run: Run | null;
+  muted: boolean;
+}
+
+export const emptySave = (): Save => ({
+  points: 0,
+  upgrades: {},
+  medals: {
+    facil: {completed: false, noDeaths: false},
+    normal: {completed: false, noDeaths: false},
+    dificil: {completed: false, noDeaths: false}
+  },
+  records: {},
+  run: null,
+  muted: false
+});
+
+export const saveKey = 'pokemonquest-phaser-v1';
+
+function validTime(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0.01 && Number.isSafeInteger(Math.round(value * 100));
+}
+
+function recordKey(level: number, difficulty: Difficulty) {
+  // Match the Python keys, including unsuffixed records for hard mode.
+  const stage = level === FINAL_LEVEL ? 'boss' : String(level);
+  return difficulty === 'dificil' ? stage : stage + '_' + difficulty;
+}
+
+export function bestTime(save: Save, level: number, difficulty: Difficulty): number | undefined {
+  return save.records[recordKey(level, difficulty)];
+}
+
+export function submitRecord(save: Save, level: number, difficulty: Difficulty, seconds: number) {
+  const previous = bestTime(save, level, difficulty);
+  const time = Math.round(seconds * 100) / 100;
+  if (!Number.isInteger(level) || level < 1 || level > FINAL_LEVEL || !validTime(time) ||
+      (previous !== undefined && time >= previous)) {
+    return {best: previous ?? 0, isRecord: false};
+  }
+  save.records[recordKey(level, difficulty)] = time;
+  return {best: time, isRecord: true};
+}
+
+function fields(data: unknown): Record<string, unknown> {
+  return data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+}
+
+function counter(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readRun(data: unknown): Run | null {
+  const {level, variant, deaths, difficulty, character} = fields(data);
+  if (!counter(level) || level < 1 || level > FINAL_LEVEL || !counter(deaths) ||
+      !difficulties.some(d => d === difficulty) || typeof character !== 'string' || !Object.hasOwn(upgrades, character)) {
+    return null;
+  }
+  const run: Run = {level, deaths, difficulty: difficulty as Difficulty, character: character as CharacterName};
+  if (counter(variant) && variant <= 2) run.variant = variant;
+  return run;
+}
+
+export function readSave(): Save {
+  const save = emptySave();
+  try {
+    const text = localStorage.getItem(saveKey);
+    // Only bootstrap an absent Phaser profile. An existing zero balance is real.
+    const raw = fields(text === null ? legacyProfile(localStorage) : JSON.parse(text));
+    save.points = counter(raw.points) ? raw.points : 0;
+    save.muted = raw.muted === true;
+    save.run = readRun(raw.run);
+    const savedUpgrades = fields(raw.upgrades);
+    for (const character of Object.keys(upgrades) as CharacterName[]) {
+      const owned = fields(savedUpgrades[character]);
+      for (const upgrade of upgrades[character]) {
+        const n = owned[upgrade.id];
+        if (counter(n) && n <= upgrade.costs.length) (save.upgrades[character] ??= {})[upgrade.id] = n;
+      }
+    }
+    const records = fields(raw.records);
+    const medals = fields(raw.medals);
+    for (const difficulty of difficulties) {
+      const medal = fields(medals[difficulty]);
+      const completed = medal.completed === true;
+      save.medals[difficulty] = {completed, noDeaths: completed && (medal.noDeaths ?? medal.no_deaths) === true};
+      for (let level = 1; level <= FINAL_LEVEL; level++) {
+        const id = recordKey(level, difficulty);
+        const value = records[id];
+        if (validTime(value)) save.records[id] = value;
+      }
+    }
+    return save;
+  } catch {
+    return emptySave();
+  }
+}
+
+export function writeSave(save: Save): boolean {
+  try {
+    localStorage.setItem(saveKey, JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const rank = (s: Save, c: CharacterName, id: string) => s.upgrades[c]?.[id] ?? 0;
+
+export function purchase(save: Save, character: CharacterName, id: string): boolean {
+  const upgrade = upgrades[character].find(u => u.id === id);
+  const n = rank(save, character, id);
+  if (!upgrade || !counter(n) || n >= upgrade.costs.length || !counter(save.points) || save.points < upgrade.costs[n]) return false;
+  save.points -= upgrade.costs[n];
+  (save.upgrades[character] ??= {})[id] = n + 1;
+  return true;
+}
+
+// Keep unbanked pickups local to the attempt. A retry or reload must not
+// let the same unfinished level pay out repeatedly.
+export class LevelRewards {
+  points = 0;
+  combo = 0;
+  private lastPickup?: number;
+
+  collect(save: Save, level: number, character: CharacterName, nowMs: number): number {
+    if (!Number.isInteger(level) || level < 1 || level >= FINAL_LEVEL) return 0;
+    const elapsed = this.lastPickup === undefined ? Infinity : nowMs - this.lastPickup;
+    this.combo = elapsed >= 0 && elapsed <= 1500 ? this.combo + 1 : 1;
+    this.lastPickup = nowMs;
+    const gained = (level <= 5 ? 1 : 2) + rank(save, character, 'punts_extra') + (this.combo >= 3 ? 1 : 0);
+    this.points += gained;
+    return gained;
+  }
+
+  bank(save: Save): number {
+    const gained = Math.min(this.points, Number.MAX_SAFE_INTEGER - save.points);
+    save.points += gained;
+    this.points = 0;
+    return gained;
+  }
+}
+
+export function awardMedal(save: Save, difficulty: Difficulty): boolean {
+  if (save.run?.level !== FINAL_LEVEL || save.run.difficulty !== difficulty) return false;
+  save.medals[difficulty].completed = true;
+  if (save.run.deaths === 0) save.medals[difficulty].noDeaths = true;
+  save.run = null;
+  return true;
+}

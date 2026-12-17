@@ -1,6 +1,36 @@
-import Phaser from 'phaser';
-import {WIDTH,HEIGHT,FPS,mobile} from './core/config';
-import {readSave,writeSave} from './save/profile';
-import {showMenu} from './ui/menu';
-import {PrototypeScene} from './scenes/PrototypeScene';
-if(mobile()){document.querySelector('#status')!.textContent='Aquest joc està dissenyat per a ordinador amb teclat.';}else if(new URLSearchParams(location.search).get('menu')==='1'){showMenu();}else{const nav=document.createElement('button');nav.className='nav';nav.textContent='Santuari';nav.onclick=()=>{const u=new URL(location.href);u.searchParams.set('menu','1');location.assign(u.href);};document.body.append(nav);const toggle=document.createElement('button');toggle.className='nav';toggle.style.left='100px';toggle.textContent='So';toggle.onclick=()=>{const p=readSave();p.muted=!p.muted;writeSave(p);game.sound.mute=p.muted;toggle.textContent=p.muted?'So desactivat':'So';};document.body.append(toggle);const game=new Phaser.Game({type:Phaser.WEBGL,parent:'game',width:WIDTH,height:HEIGHT,pixelArt:true,roundPixels:true,backgroundColor:'#121923',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},physics:{default:'arcade',arcade:{gravity:{x:0,y:2160},fps:FPS,fixedStep:true}},scene:[PrototypeScene]});}
+import { mobile } from './core/config';
+import { readSave, saveKey } from './save/profile';
+import { gameURL, sanctuaryURL } from './levels/routing';
+import { showMenu } from './ui/menu';
+
+const profile = readSave();
+const target = gameURL(location.href, profile.run);
+const status = document.querySelector<HTMLElement>('#status')!;
+
+// Back/forward cache can resurrect an old shop, or a level that already paid out.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) location.reload();
+});
+window.addEventListener('storage', (event) => {
+  if (event.key === saveKey || event.key === null) location.reload();
+});
+
+if (!target) {
+  if (new URLSearchParams(location.search).get('campaign') === '1')
+    history.replaceState(null, '', sanctuaryURL(location.href));
+  showMenu(profile);
+} else if (mobile()) {
+  status.textContent = 'Per jugar cal un teclat. ';
+  const link = document.createElement('a');
+  link.href = sanctuaryURL(location.href);
+  link.textContent = 'Torna al santuari';
+  status.append(link);
+} else {
+  if (target.href !== location.href) history.replaceState(null, '', target.href);
+  import('./game')
+    .then(({ startGame }) => startGame(profile, target))
+    .catch((error) => {
+      status.textContent = 'No s’ha pogut iniciar el joc. Torna a carregar la pàgina.';
+      console.error(error);
+    });
+}
