@@ -16,7 +16,7 @@ const saved = (page: Page): Promise<Save> =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), saveKey);
 
 test('the default sanctuary has keyboard help and remembers mute across reloads', async ({ page }) => {
-  const background = page.waitForResponse(response => response.url().endsWith('/biomes/santuari.jpg'), {
+  const background = page.waitForResponse((response) => response.url().endsWith('/biomes/santuari.jpg'), {
     timeout: 8000,
   });
   await page.goto('/');
@@ -31,11 +31,40 @@ test('the default sanctuary has keyboard help and remembers mute across reloads'
   const help = page.getByRole('dialog', { name: 'Com es juga' });
   await expect(help).toContainText('P o Esc');
   await expect(help).toContainText('doble salt');
+  await expect(help).toContainText('de l’1 al 6');
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
   await expect(page.getByRole('button', { name: 'Com es juga' })).toBeFocused();
   await page.getByRole('button', { name: 'Activar so' }).click();
   expect((await saved(page)).muted).toBe(false);
+});
+
+test('all six portraits and shops are available, and practice uses the same team', async ({ page }) => {
+  const team = ['Pikachu', 'Jolteon', 'Flareon', 'Vaporeon', 'Leafeon', 'Umbreon'];
+  const profile = { ...emptySave(), muted: true };
+  await openMenu(page, profile);
+  const picks = page.getByRole('group', { name: 'Tria el personatge' });
+  await expect(picks.getByRole('button')).toHaveText(team);
+  for (const name of team) {
+    const pick = picks.getByRole('button', { name });
+    await expect
+      .poll(() => pick.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await pick.click();
+    await expect(page.getByRole('heading', { name: 'Botiga · ' + name })).toBeVisible();
+    await expect(page.getByRole('article')).toHaveCount(5);
+  }
+  await picks.getByRole('button', { name: 'Umbreon' }).press('ArrowUp');
+  await expect(picks.getByRole('button', { name: 'Flareon', pressed: true })).toBeFocused();
+  await page.goto('/?level=5&character=leafeon');
+  const picker = page.getByLabel('Personatge');
+  await expect(picker.locator('option')).toHaveText(team);
+  await expect(picker).toHaveValue('Leafeon');
+  await picker.selectOption('Vaporeon');
+  await page.waitForURL((url) => url.searchParams.get('character') === 'Vaporeon');
+  await expect(picker).toHaveValue('Vaporeon');
+  expect(new URL(page.url()).searchParams.get('level')).toBe('5');
+  expect(await saved(page)).toEqual(profile);
 });
 
 test('a failed shop write leaves the balance and rank intact and permits a retry', async ({ page }) => {
@@ -111,8 +140,8 @@ test.describe('touch device without a fine pointer', () => {
     await expect(page.getByText(/ordinador amb teclat/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nova partida' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Continuar · nivell 3' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Flareon' }).tap();
-    await expect(page.getByRole('heading', { name: 'Botiga · Flareon' })).toBeVisible();
+    await page.getByRole('button', { name: 'Umbreon' }).tap();
+    await expect(page.getByRole('heading', { name: 'Botiga · Umbreon' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.goto('/?campaign=1');
     await expect(page.getByRole('link', { name: 'Torna al santuari' })).toBeVisible();

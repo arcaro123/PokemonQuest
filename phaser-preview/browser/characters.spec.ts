@@ -1,47 +1,75 @@
 import { test, expect } from '@playwright/test';
 import { captureScene } from './scene-fixture';
 
-for (const character of ['Pikachu', 'Jolteon', 'Flareon']) {
+const team = ['Pikachu', 'Jolteon', 'Flareon', 'Vaporeon', 'Leafeon', 'Umbreon'];
+for (const character of team) {
   test(character + ' keeps its proportions, footing and hitbox across poses', async ({ page }) => {
     await captureScene(page);
     await page.goto('/?character=' + character);
     await page.waitForFunction(() => (window as any).__pq?.snapshot().grounded);
+    await expect(page.locator('#character')).toHaveValue(character);
+    await expect(page.locator('#character option')).toHaveText(team);
 
-    const checkPose = async (pose: string, height = 60) => {
-      await page.waitForFunction(
-        (key) => (window as any).__pq.scene.player.texture.key === key,
-        character + '-' + pose,
+    // Take all measurements on the frame that matched. A later evaluation can
+    // race the next drawing in short run cycles.
+    const checkPose = async (pose: string, previousFrame?: number) => {
+      const match = await page.waitForFunction(
+        ({ key, previousFrame }) => {
+          const game = (window as any).__pq;
+          const { player } = game.scene;
+          const index = Number(player.frame.name);
+          if (player.texture.key !== key || index === previousFrame) return null;
+          return {
+            ...game.snapshot(),
+            index,
+            frameWidth: player.frame.width,
+            frameHeight: player.frame.height,
+            // The common 112px cell includes margins above the head and below the feet.
+            height: 84 * player.scaleY,
+            feet: player.getBounds().top + 104 * player.scaleY,
+            bodyBottom: player.body.bottom,
+          };
+        },
+        { key: character + '-' + pose, previousFrame },
+        { timeout: 3000 },
       );
-      const frame = await page.evaluate(() => {
-        const { player } = (window as any).__pq.scene;
-        return {
-          ...(window as any).__pq.snapshot(),
-          aspect: player.frame.width / player.frame.height,
-          feet: player.getBounds().bottom,
-          bodyBottom: player.body.bottom,
-        };
-      });
+      const frame = await match.jsonValue();
       expect(frame.character).toBe(character);
-      expect(frame.displayHeight).toBeCloseTo(height);
-      expect(frame.displayWidth).toBeCloseTo(height * frame.aspect);
+      expect(frame.frameWidth).toBe(112);
+      expect(frame.frameHeight).toBe(112);
+      expect(frame.height).toBeCloseTo(60);
+      expect(frame.displayHeight).toBeCloseTo(80);
+      expect(frame.displayWidth).toBeCloseTo(frame.displayHeight);
       expect(frame.bodyWidth).toBeCloseTo(30);
       expect(frame.bodyHeight).toBeCloseTo(30);
       expect(frame.feet).toBeCloseTo(frame.y + 15);
       expect(frame.feet).toBeCloseTo(frame.bodyBottom);
-      return frame.x;
+      return frame;
     };
 
-    const x = await checkPose('idle');
+    const idle = await checkPose('idle');
     await page.keyboard.down('ArrowRight');
-    await checkPose('run0');
-    await checkPose('run1');
-    await page.keyboard.up('ArrowRight');
-    expect(await checkPose('idle')).toBeGreaterThan(x);
+    try {
+      const stride = await checkPose('run');
+      expect(Number.isInteger(stride.index)).toBe(true);
+      const next = await checkPose('run', stride.index);
+      expect(next.index).not.toBe(stride.index);
+    } finally {
+      await page.keyboard.up('ArrowRight');
+    }
+    expect((await checkPose('idle')).x).toBeGreaterThan(idle.x);
     await page.keyboard.down('ArrowDown');
-    if (character === 'Pikachu') await checkPose('duck', 44);
-    else await checkPose('idle');
+    await checkPose('duck');
     await page.keyboard.up('ArrowDown');
     await checkPose('idle');
+    {
+      await page.keyboard.press('Space');
+      const jump = await checkPose('jump');
+      const airborne = await checkPose('jump', jump.index);
+      expect(airborne.y).toBeLessThan(idle.y);
+      await page.waitForFunction(() => (window as any).__pq.snapshot().grounded);
+      await checkPose('idle');
+    }
     await page.screenshot({ path: 'test-results/character-' + character + '.png' });
   });
 }

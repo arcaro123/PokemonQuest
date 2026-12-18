@@ -12,20 +12,8 @@
     <div id="status" role="status">PokémonQuest · versió de desenvolupament · teclat</div>
     <main id="game"></main>
     <label class="prototype-picker">Personatge
-      <select id="character">
-        <option>Pikachu</option><option>Jolteon</option><option>Flareon</option>
-      </select>
+      <select id="character"></select>
     </label>
-    <script>
-      const choice = document.getElementById('character');
-      const url = new URL(location.href);
-      choice.parentElement.hidden = url.searchParams.get('campaign') === '1' || url.searchParams.get('menu') === '1';
-      choice.value = [...choice.options].find(o => o.value.toLowerCase() === url.searchParams.get('character')?.toLowerCase())?.value ?? 'Pikachu';
-      choice.onchange = () => {
-        url.searchParams.set('character', choice.value);
-        location.assign(url.href);
-      };
-    </script>
     <template id="sanctuary">
       <header>
         <h1>PokémonQuest</h1>
@@ -73,7 +61,7 @@
           <dt>Baixar d’una plataforma</dt><dd>↓ + Espai</dd>
           <dt>Atacar</dt><dd>X o J</dd>
           <dt>Atac especial</dt><dd>C o K</dd>
-          <dt>Canviar de personatge</dt><dd>1, 2 o 3. Amb Tab passes al següent. Cada personatge conserva les seves vides durant el nivell.</dd>
+          <dt>Canviar de personatge</dt><dd>A la campanya, prem una tecla de l’1 al 6 o fes servir Tab per passar al següent. Cada personatge conserva les seves vides durant el nivell.</dd>
           <dt>Pausa</dt><dd>P o Esc</dd>
           <dt>Activar o silenciar el so</dt><dd>N</dd>
         </dl>

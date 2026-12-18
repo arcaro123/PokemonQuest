@@ -38,6 +38,27 @@ it('applies each upgrade after purchase to the selected character only', () => {
     slow: 2,
     special: 3,
   });
+  expect(abilities(save, 'Vaporeon')).toMatchObject({
+    maxFall: 420,
+    airJump: -900,
+    lives: 2,
+    magnet: 45,
+    special: 3,
+  });
+  expect(abilities(save, 'Leafeon')).toMatchObject({
+    speed: 540,
+    jumps: 3,
+    hitbox: 22,
+    special: 3,
+  });
+  expect(new LevelRewards().collect(save, 1, 'Leafeon', 0)).toBe(3);
+  expect(abilities(save, 'Umbreon')).toMatchObject({
+    hitbox: 22,
+    jump: -1020,
+    slow: 2,
+    bossBonus: 2,
+    special: 3,
+  });
 });
 
 it('slowing enemies never reverses them or stops patrols', () => {

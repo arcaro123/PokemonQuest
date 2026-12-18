@@ -16,30 +16,66 @@ function item(id: string, name: string, description: string, baseCosts: number[]
   return {id, name, description, costs};
 }
 
+// Upgrade definitions may be shared. Purchased ranks are always stored per character.
+const tripleJump = item('triple_salt', 'Triple salt', 'Un tercer salt a l’aire', [8]);
+const bonusPoints = item('punts_extra', 'Punts extra', '+1 punt per Poké Ball per cada millora', [6, 12]);
+const extraLife = item('vida_extra', 'Vida extra', 'Una vida més per nivell. Reviure compta com a mort.', [12, 20]);
+const speed = item('velocitat', 'Més ràpid', 'Més velocitat de moviment', [5, 10, 15]);
+const glide = item('planeig', 'Planeig', 'Caiguda més lenta', [6, 12]);
+const agility = item('cos_agil', 'Cos àgil', 'Col·lisió més petita', [7, 14]);
+const magnet = item('imant', 'Imant', 'Atrau les Poké Balls', [5, 10, 15]);
+const highJump = item('salt_alt', 'Salt alt', 'Primer salt més potent', [5, 10, 15]);
+const airJump = item('doble_fort', 'Doble salt potent', 'Segon salt més potent', [6, 12]);
+const slow = item('enemics_lents', 'Enemics lents', 'Redueix la velocitat dels enemics', [5, 10]);
+
 export const upgrades: Record<CharacterName, Upgrade[]> = {
   Pikachu: [
-    item('triple_salt', 'Triple salt', 'Un tercer salt a l’aire', [8]),
-    item('punts_extra', 'Punts extra', '+1 punt per Poké Ball per cada millora', [6, 12]),
+    tripleJump,
+    bonusPoints,
     item('rebot', 'Rebot elèctric', 'Rebot més alt en trepitjar el cap final', [5, 10]),
-    item('vida_extra', 'Vida extra', 'Una vida més per nivell. Reviure compta com a mort.', [12, 20]),
+    extraLife,
     item('cua', 'Llamp elèctric', 'Desbloqueja i millora els atacs', [10, 18, 28])
   ],
   Jolteon: [
-    item('velocitat', 'Més ràpid', 'Més velocitat de moviment', [5, 10, 15]),
-    item('planeig', 'Planeig', 'Caiguda més lenta', [6, 12]),
-    item('cos_agil', 'Cos àgil', 'Col·lisió més petita', [7, 14]),
-    item('imant', 'Imant', 'Atrau les Poké Balls', [5, 10, 15]),
+    speed,
+    glide,
+    agility,
+    magnet,
     item('plasma', 'Ona de plasma', 'Desbloqueja i millora els atacs', [10, 18, 28])
   ],
   Flareon: [
-    item('salt_alt', 'Salt alt', 'Primer salt més potent', [5, 10, 15]),
-    item('doble_fort', 'Doble salt potent', 'Segon salt més potent', [6, 12]),
+    highJump,
+    airJump,
     item('mal_boss', 'Foc intens', 'Dany addicional al cap final', [12, 22]),
-    item('enemics_lents', 'Enemics lents', 'Redueix la velocitat dels enemics', [5, 10]),
+    slow,
     item('foc', 'Cometa de foc', 'Desbloqueja i millora els atacs', [10, 18, 28])
+  ],
+  Vaporeon: [
+    glide,
+    airJump,
+    extraLife,
+    magnet,
+    item('aigua', 'Onada', 'Desbloqueja els atacs i millora l’onada que travessa els enemics', [10, 18, 28])
+  ],
+  Leafeon: [
+    speed,
+    tripleJump,
+    agility,
+    bonusPoints,
+    item('fulles', 'Fulles tallants', 'Desbloqueja els atacs i millora el tall de fulles a curta distància', [10, 18, 28])
+  ],
+  Umbreon: [
+    agility,
+    highJump,
+    slow,
+    item('mal_boss', 'Nit profunda', 'Dany addicional al cap final', [12, 22]),
+    item('ombra', 'Eclipsi', 'Desbloqueja els atacs i amplia la zona de l’explosió d’ombra', [10, 18, 28])
   ]
 };
-export const specialId: Record<CharacterName, string> = {Pikachu: 'cua', Jolteon: 'plasma', Flareon: 'foc'};
+export const specialId: Record<CharacterName, string> = {
+  Pikachu: 'cua', Jolteon: 'plasma', Flareon: 'foc',
+  Vaporeon: 'aigua', Leafeon: 'fulles', Umbreon: 'ombra'
+};
 
 const difficulties = ['facil', 'normal', 'dificil'] as const;
 type Medal = {completed: boolean; noDeaths: boolean};

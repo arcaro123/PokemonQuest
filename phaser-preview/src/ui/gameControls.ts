@@ -1,5 +1,20 @@
 import type Phaser from 'phaser';
 import { sanctuaryURL } from '../levels/routing';
+import { characters, selectCharacter } from '../player/characters';
+
+function practicePicker() {
+  const choice = document.querySelector<HTMLSelectElement>('#character')!;
+  const url = new URL(location.href);
+  const campaign = url.searchParams.get('campaign') === '1';
+  choice.parentElement!.hidden = campaign;
+  if (campaign) return;
+  choice.replaceChildren(...Object.keys(characters).map((name) => new Option(name, name)));
+  choice.value = selectCharacter(url.searchParams.get('character')).name;
+  choice.onchange = () => {
+    url.searchParams.set('character', choice.value);
+    location.assign(url.href);
+  };
+}
 
 export function gameControls(
   scene: Phaser.Scene,
@@ -62,6 +77,7 @@ export function gameControls(
     mute.setAttribute('aria-pressed', String(isMuted()));
   }
   syncSound();
+  practicePicker();
   document.body.append(nav);
   const key = (e: KeyboardEvent) => {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target instanceof HTMLSelectElement) return;

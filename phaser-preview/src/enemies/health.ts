@@ -1,14 +1,5 @@
 import type Phaser from 'phaser';
 import { WIDTH } from '../core/config';
-import type { EnemyKind } from './roster';
-
-export const enemyHeight: Record<EnemyKind, number> = {
-  sine: 46,
-  patrol: 56,
-  chaser: 50,
-  ground_chaser: 88,
-};
-
 // Each segment represents one hit point. Only generate a texture when a new
 // health state is seen. Enemies sharing the same state share the texture.
 function healthTexture(scene: Phaser.Scene, max: number, hp: number) {

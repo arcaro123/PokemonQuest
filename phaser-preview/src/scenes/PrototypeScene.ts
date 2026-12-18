@@ -1,6 +1,16 @@
 import Phaser from 'phaser';
-import { actorFrame, fitActor } from '../core/actorArt';
-import { createHealth, setHealth, positionHealthBars, enemyHeight } from '../enemies/health';
+import { prepareContrast } from '../core/contrast';
+import { PlayerPoses, loadPlayer } from '../player/poses';
+import {
+  speciesFor,
+  loadEnemies,
+  createEnemy,
+  animateEnemy,
+  fadeSpirit,
+  walks,
+  type Species,
+} from '../enemies/appearance';
+import { createHealth, setHealth, positionHealthBars } from '../enemies/health';
 import { interactionArea } from '../player/interaction';
 import { ArenaPlatforms } from '../bosses/ArenaPlatforms';
 import { Giratina } from '../bosses/Giratina';
@@ -27,6 +37,7 @@ import { createAttackArt, attackTexture } from '../combat/attackArt';
 import { CombatEffects } from '../combat/effects';
 import { basic, special, attackOrigin, inSplash, type Attack } from '../combat/attacks';
 export class PrototypeScene extends Phaser.Scene {
+  private poses!: PlayerPoses;
   private sky!: SkyHazards;
   private skyGraphics!: Phaser.GameObjects.Graphics;
   private level = 1;
@@ -94,8 +105,7 @@ export class PrototypeScene extends Phaser.Scene {
     this.ability = abilities(this.profile, next.name);
     this.specialLevel = this.ability.special;
     this.lives = this.reserves.get(next) ?? this.ability.lives;
-    this.player.anims.stop();
-    this.setPose(next.name + '-idle');
+    this.poses.select(next, this.ability.hitbox);
     this.hudAt = 0;
     run.character = next.name;
     this.persist();
@@ -135,6 +145,7 @@ export class PrototypeScene extends Phaser.Scene {
       this.boss?.clearProjectiles();
       this.persist();
     }
+    this.poses.reset();
     this.player.setPosition(120, 630).setVelocity(0);
     this.player.body!.reset(120, 630);
     this.jumps = 0;
@@ -183,6 +194,7 @@ export class PrototypeScene extends Phaser.Scene {
   private enemies: {
     sprite: Phaser.Physics.Arcade.Image;
     spawn: EnemySpawn;
+    species: Species;
     health: Phaser.GameObjects.Image;
     hp: number;
     motion: EnemyMotion;
@@ -244,6 +256,11 @@ export class PrototypeScene extends Phaser.Scene {
       proceed: first ? () => retry(first) : this.sanctuary,
       secondary: second ? 'Continuar amb ' + second : undefined,
       alternate: second ? () => retry(second) : undefined,
+      reserves: remaining.map((name) => ({
+        name,
+        slot: Object.keys(characters).indexOf(name) + 1,
+        choose: () => retry(name),
+      })),
       escape: first ? this.sanctuary : undefined,
       footnote: !this.saved
         ? 'No s’ha pogut desar el progrés.'
@@ -262,24 +279,12 @@ export class PrototypeScene extends Phaser.Scene {
       return this.vulnerable.setTo(b.x + b.width / 2 - 10, b.y + b.height - 10, 20, 10);
     return this.vulnerable.setTo(b.x, b.y, b.width, b.height);
   }
-  private setPose(key: string) {
-    this.player.setTexture(key, actorFrame(this, key));
-    this.normalizePlayerBody();
-  }
-  private normalizePlayerBody() {
-    const height = this.player.texture.key.endsWith('-duck') ? 44 : this.character.size;
-    const w = this.ability.hitbox;
-    fitActor(this.player, height, w, w, 15);
-  }
-  private fitEnemy(sprite: Phaser.Physics.Arcade.Image, spawn: EnemySpawn) {
-    const height = enemyHeight[spawn.kind];
-    fitActor(sprite, height, spawn.width, spawn.height, spawn.height / 2);
-  }
   private damageEnemy(enemy: (typeof this.enemies)[number], amount: number) {
     enemy.hp = Math.max(0, enemy.hp - amount);
     setHealth(enemy.health, enemy.spawn.hp, enemy.hp);
     if (!enemy.hp) {
       this.cue('enemyDown', 0.45);
+      fadeSpirit(enemy.sprite);
       enemy.sprite.disableBody(true, true);
       if (enemy.spawn.kind === 'sine') enemy.respawnAt = this.playTime + respawnDelay(this.level);
     }
@@ -355,34 +360,19 @@ export class PrototypeScene extends Phaser.Scene {
     this.ability = abilities(this.campaign ? profile : null, this.character.name);
     this.deaths = this.campaign ? (profile.run?.deaths ?? 0) : 0;
   }
+  private spawns: EnemySpawn[] = [];
   preload() {
     const query = new URLSearchParams(location.search);
     this.level = Math.max(1, Math.min(11, Math.trunc(Number(query.get('level')) || 1)));
     const biome = biomeFor(this.level);
     if (this.level === 11) Giratina.preload(this);
-    for (const member of this.team) {
-      const texture = (pose: string, file: string) =>
-        this.load.image(member.name + '-' + pose, legacy('assets/' + file));
-      texture('idle', member.idle);
-      if (member.duck) texture('duck', member.duck);
-      member.run.forEach((file, i) => texture('run' + i, file));
-    }
-    for (const [key, path] of Object.entries({
-      background: biome.background,
-      enemy: 'assets/volador1.png',
-      patrol: 'assets/volador2.png',
-      chaser: 'assets/volador.png',
-      ...(this.level >= 4 && this.level <= 6
-        ? {
-            groundEnemy: 'assets/terra.png',
-            groundRun1: 'assets/terra_corre1.png',
-            groundRun2: 'assets/terra_corre2.png',
-            groundRun3: 'assets/terra_corre3.png',
-            groundRun4: 'assets/terra_corre4.png',
-          }
-        : {}),
-    }))
-      this.load.image(key, legacy(path));
+    this.variant = Math.max(0, Math.min(2, Math.trunc(Number(query.get('variant') ?? 1) || 0)));
+    this.difficulty = difficultyFor(query.get('difficulty'));
+    this.enemyPlatforms = this.level === 11 ? arena() : regionalPlatforms(this.level, this.variant);
+    this.spawns = this.level === 11 ? [] : enemySpawns(this.level, this.enemyPlatforms, this.difficulty);
+    for (const member of this.team) loadPlayer(this, member);
+    loadEnemies(this, this.level, this.spawns);
+    this.load.image('background', legacy(biome.background));
     this.load.audio('pickup', legacy('assets/recollir_pokeball.ogg'));
     this.load.audio('music', legacy(this.level === 11 ? 'assets/lluita.ogg' : 'assets/musica2.ogg'));
     this.load.audio('victory', legacy('assets/victoria_nivell.ogg'));
@@ -391,16 +381,11 @@ export class PrototypeScene extends Phaser.Scene {
   }
   create() {
     const query = new URLSearchParams(location.search);
-    this.level = Math.max(1, Math.min(11, Math.trunc(Number(query.get('level')) || 1)));
-    this.variant = Math.max(0, Math.min(2, Math.trunc(Number(query.get('variant') ?? 1) || 0)));
-    const platforms = this.level === 11 ? arena() : regionalPlatforms(this.level, this.variant);
-    const difficulty = difficultyFor(query.get('difficulty'));
-    this.difficulty = difficulty;
-    this.enemyPlatforms = platforms;
+    const { enemyPlatforms: platforms, spawns, difficulty } = this;
+    prepareContrast(this);
     this.lives = this.ability.lives;
     this.sound.mute = this.profile.muted;
     this.playTime = this.time.now;
-    const spawns = this.level === 11 ? [] : enemySpawns(this.level, platforms, difficulty);
     const balls =
       this.level === 11
         ? []
@@ -445,11 +430,8 @@ export class PrototypeScene extends Phaser.Scene {
       if (terrainArt && p.y < 670) this.arenaPlatforms?.add(p, body, terrainArt);
     }
     const idle = this.character.name + '-idle';
-    this.player = this.physics.add
-      .sprite(120, 630, idle, actorFrame(this, idle))
-      .setDepth(6)
-      .setCollideWorldBounds(true);
-    this.normalizePlayerBody();
+    this.player = this.physics.add.sprite(120, 630, idle, 0).setDepth(6).setCollideWorldBounds(true);
+    this.poses = new PlayerPoses(this.player, this.character, this.ability.hitbox);
     this.physics.add.collider(
       this.player,
       this.floor,
@@ -461,23 +443,6 @@ export class PrototypeScene extends Phaser.Scene {
         (this.playTime >= this.dropUntil || (_floor as Phaser.GameObjects.Image).y >= 670),
       this,
     );
-    for (const event of [
-      Phaser.Animations.Events.ANIMATION_START,
-      Phaser.Animations.Events.ANIMATION_UPDATE,
-      Phaser.Animations.Events.ANIMATION_REPEAT,
-    ])
-      this.player.on(event, () => this.normalizePlayerBody());
-    for (const member of this.team) {
-      this.anims.create({
-        key: member.name + '-run',
-        frames: member.run.map((_, i) => {
-          const key = member.name + '-run' + i;
-          return { key, frame: actorFrame(this, key) };
-        }),
-        frameRate: 11,
-        repeat: -1,
-      });
-    }
     if (this.campaign) {
       const team = this.team;
       const select = (event: KeyboardEvent) => {
@@ -487,7 +452,7 @@ export class PrototypeScene extends Phaser.Scene {
         const target =
           event.code === 'Tab'
             ? team[(team.indexOf(this.character) + 1) % team.length]
-            : /^Digit[1-3]$/.test(event.code)
+            : /^Digit[1-6]$/.test(event.code)
               ? Object.values(characters)[Number(event.code.at(-1)) - 1]
               : undefined;
         if (!target || this.controls.paused || this.gameOver || this.result) return;
@@ -576,18 +541,23 @@ export class PrototypeScene extends Phaser.Scene {
     this.skyGraphics = this.add.graphics().setDepth(5);
     this.shots = this.physics.add.group({ allowGravity: false, maxSize: 24 });
     createAttackArt(this);
-    for (const spawn of spawns) {
-      const key =
-        spawn.kind === 'ground_chaser' ? 'groundEnemy' : spawn.kind === 'sine' ? 'enemy' : spawn.kind;
-      const sprite = this.physics.add.image(spawn.x, spawn.y, key, actorFrame(this, key)).setDepth(4.5);
-      this.fitEnemy(sprite, spawn);
-      sprite.body!.updateFromGameObject();
+    for (const [index, spawn] of spawns.entries()) {
+      const species = speciesFor(this.level, spawn.kind, index);
+      const sprite = createEnemy(this, spawn, species);
       const health = createHealth(sprite, spawn.hp);
       sprite.body!.setAllowGravity(false);
       sprite.body!.setImmovable(true);
       // The patrol controller owns position. Arcade must not add its displacement a second time.
       sprite.body!.moves = false;
-      this.enemies.push({ sprite, health, spawn, hp: spawn.hp, motion: initialMotion(spawn), respawnAt: 0 });
+      this.enemies.push({
+        sprite,
+        health,
+        spawn,
+        species,
+        hp: spawn.hp,
+        motion: initialMotion(spawn),
+        respawnAt: 0,
+      });
     }
     this.physics.add.overlap(
       this.player,
@@ -656,11 +626,7 @@ export class PrototypeScene extends Phaser.Scene {
     document.querySelector('#status')!.textContent =
       biomeFor(this.level).name +
       '  ·  ' +
-      (this.campaign
-        ? this.team
-            .map((member) => Object.values(characters).indexOf(member) + 1 + ' ' + member.name)
-            .join(' · ')
-        : 'Pràctica');
+      (this.campaign ? 'Equip ' + this.team.length + '/6 · Tab per canviar · Tecles 1–6' : 'Pràctica');
     this.controls = gameControls(
       this,
       () => !this.result && !this.gameOver,
@@ -744,6 +710,8 @@ export class PrototypeScene extends Phaser.Scene {
             : null,
           enemies: this.enemies.map((e) => ({
             kind: e.spawn.kind,
+            species: e.species,
+            frame: e.sprite.frame.name,
             alert: e.motion.alert,
             dir: e.motion.dir,
             respawnAt: e.respawnAt,
@@ -870,14 +838,19 @@ export class PrototypeScene extends Phaser.Scene {
         });
       }
       e.sprite.setPosition(e.motion.x, e.motion.y);
-      if (q.kind === 'ground_chaser') {
-        const key = 'groundRun' + (1 + (Math.floor(_time / 120) % 4));
-        if (e.sprite.texture.key !== key) {
-          e.sprite.setTexture(key, actorFrame(this, key));
-          this.fitEnemy(e.sprite, q);
-        }
+      if (walks(e.species) && q.kind !== 'ground_chaser') {
+        // Keep the feet on a ledge even while the original patrol path bobs.
+        const origin = e.sprite.height - 1 - (q.height / 2 + 6 + q.y - e.motion.y) / e.sprite.scaleY;
+        e.sprite.setDisplayOrigin(e.sprite.displayOriginX, origin);
+        e.sprite.body!.setOffset(e.sprite.body!.offset.x, origin - q.height / (2 * e.sprite.scaleY));
       }
-      e.sprite.setFlipX(q.kind === 'ground_chaser' ? e.motion.dir > 0 : e.motion.dir < 0);
+      animateEnemy(
+        e.sprite,
+        e.species,
+        e.motion.dir,
+        _time + q.phase * 230,
+        Math.abs(e.motion.x - this.player.x) < 120 && Math.abs(e.motion.y - this.player.y) < 90,
+      );
       e.sprite.body!.updateFromGameObject();
     }
     positionHealthBars(this.enemies);
@@ -899,17 +872,6 @@ export class PrototypeScene extends Phaser.Scene {
       this.player.setVelocityY(this.jumps++ === 0 ? this.ability.jump : this.ability.airJump);
       this.jumpUntil = 0;
       this.jumpConsumedAt = _time;
-    }
-    if (k.S.isDown || k.DOWN.isDown) {
-      this.player.anims.stop();
-      const pose = this.character.name + (this.character.duck ? '-duck' : '-idle');
-      if (this.player.texture.key !== pose) this.setPose(pose);
-    } else if (dx && b.blocked.down) {
-      this.player.play(this.character.name + '-run', true);
-    } else {
-      this.player.anims.stop();
-      const idle = this.character.name + '-idle';
-      if (this.player.texture.key !== idle) this.setPose(idle);
     }
     const trail = _time >= this.nextTrail;
     if (trail) this.nextTrail = _time + 45;
@@ -936,7 +898,7 @@ export class PrototypeScene extends Phaser.Scene {
         }
       }
     }
-    const fire = (spec: Attack) => {
+    const fire = (spec: Attack, pose: 'attack' | 'special') => {
       const dir = this.facing,
         { x } = attackOrigin(this.player.x, this.player.y, dir, spec);
       const shot = this.shots.get(
@@ -945,6 +907,7 @@ export class PrototypeScene extends Phaser.Scene {
         attackTexture(spec.kind, 0),
       ) as Phaser.Physics.Arcade.Image | null;
       if (!shot) return;
+      this.poses.cast(pose, _time);
       this.attackCount++;
       this.lastAttackKind = spec.kind;
       this.effects.burst(this.player.x + dir * 20, this.player.y, spec.color, 5, 90, 160, 3);
@@ -970,17 +933,18 @@ export class PrototypeScene extends Phaser.Scene {
 
     if ((!this.campaign || this.specialLevel > 0) && _time >= this.nextAttack && this.basicQueued) {
       const spec = basic(this.character.name);
-      fire(spec);
+      fire(spec, 'attack');
       this.nextAttack = _time + spec.cooldown;
     }
     if (_time >= this.nextSpecial && this.specialQueued) {
       const spec = special(this.character.name, this.specialLevel);
       if (spec) {
-        fire(spec);
+        fire(spec, 'special');
         this.nextSpecial = _time + spec.cooldown;
       }
     }
     this.basicQueued = this.specialQueued = false;
+    this.poses.update(_time, k.S.isDown || k.DOWN.isDown, !b.blocked.down || b.velocity.y < 0, !!dx);
     if (this.boss) {
       const bossBounds = this.boss.sprite.getBounds(),
         pb = this.player.body as Phaser.Physics.Arcade.Body;

@@ -182,8 +182,9 @@ export function showMenu(save = readSave()) {
   for (const name of Object.keys(characters) as CharacterName[]) {
     const button = document.createElement('button');
     const img = document.createElement('img');
-    img.src = legacy('assets/' + characters[name].idle);
+    img.src = import.meta.env.BASE_URL + 'actors/players/' + name.toLowerCase() + '/portrait.png';
     img.alt = '';
+    button.dataset.character = name;
     button.append(img, name);
     button.classList.toggle('chosen', selected === name);
     button.setAttribute('aria-pressed', String(selected === name));
@@ -198,11 +199,12 @@ export function showMenu(save = readSave()) {
     picks.append(button);
   }
 
+  const steps = new Map([['ArrowLeft', -1], ['ArrowRight', 1], ['ArrowUp', -3], ['ArrowDown', 3]]);
   picks.onkeydown = event => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const direction = steps.get(event.key);
+    if (!direction) return;
     event.preventDefault();
     const buttons = Array.from(picks.querySelectorAll('button'));
-    const direction = event.key === 'ArrowLeft' ? -1 : 1;
     const index = buttons.indexOf(event.target as HTMLButtonElement);
     const next = buttons[(index + direction + buttons.length) % buttons.length];
     next.focus();

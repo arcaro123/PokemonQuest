@@ -1,1 +1,45 @@
-import {test,expect} from '@playwright/test';for(const [character,basic,special] of [['Pikachu','spark','bolt'],['Jolteon','needle','ring'],['Flareon','ember','fire']])test(character+' fires distinct attacks',async({page})=>{await page.goto('/?character='+character+'&specialLevel=2');await page.waitForFunction(()=>Boolean((window as any).__pq?.ready));const snap=()=>page.evaluate(()=>(window as any).__pq.snapshot());await page.keyboard.down('x');await page.waitForTimeout(140);await page.keyboard.up('x');expect((await snap()).lastAttackKind).toBe(basic);await page.keyboard.down('c');await page.waitForTimeout(100);await page.keyboard.up('c');expect((await snap()).lastAttackKind).toBe(special);expect((await snap()).attackCount).toBe(2);});
+import { test, expect } from '@playwright/test';
+import { captureScene } from './scene-fixture';
+
+for (const [character, basic, special] of [
+  ['Pikachu', 'spark', 'bolt'],
+  ['Jolteon', 'needle', 'ring'],
+  ['Flareon', 'ember', 'fire'],
+  ['Vaporeon', 'bubble', 'wave'],
+  ['Leafeon', 'leaf', 'razor'],
+  ['Umbreon', 'shade', 'eclipse'],
+]) {
+  test(character + ' fires distinct attacks', async ({ page }) => {
+    await captureScene(page);
+    await page.goto('/?character=' + character + '&specialLevel=2');
+    await page.waitForFunction(() => (window as any).__pq?.snapshot().grounded);
+    for (const [key, kind, pose] of [
+      ['x', basic, 'attack'],
+      ['c', special, 'special'],
+    ]) {
+      await page.keyboard.press(key);
+      await page.waitForFunction(
+        ({ kind, animation }) => {
+          const { scene, snapshot } = (window as any).__pq;
+          const state = snapshot();
+          const player = scene.player;
+          return (
+            state.lastAttackKind === kind &&
+            state.activeAttackFrames.some((frame: string) => frame.startsWith(kind + '-')) &&
+            player.texture.key === animation &&
+            Number(player.frame.name) > 0
+          );
+        },
+        { kind, animation: character + '-' + pose },
+        { timeout: 3000 },
+      );
+    }
+    const state = await page.evaluate(() => (window as any).__pq.snapshot());
+    expect(state).toMatchObject({ character, lastAttackKind: special, attackCount: 2 });
+    await page.waitForFunction(
+      (name) => (window as any).__pq.scene.player.texture.key === name + '-idle',
+      character,
+      { timeout: 3000 },
+    );
+  });
+}

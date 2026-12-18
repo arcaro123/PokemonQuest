@@ -162,6 +162,9 @@ test('campaign switches preserve collected points and spent lives, and restore t
   data.upgrades.Pikachu = { vida_extra: 2, cua: 1 };
   data.upgrades.Jolteon = { cos_agil: 2, plasma: 2 };
   data.upgrades.Flareon = { foc: 3 };
+  data.upgrades.Vaporeon = { aigua: 2 };
+  data.upgrades.Leafeon = { fulles: 3 };
+  data.upgrades.Umbreon = { ombra: 1 };
   await start(page, data);
   await page.evaluate(() => {
     const { player, enemies, balls } = (window as any).__pq.scene;
@@ -197,6 +200,16 @@ test('campaign switches preserve collected points and spent lives, and restore t
   await ready();
   await page.keyboard.press('Tab');
   expect(await snapshot(page)).toMatchObject({ character: 'Flareon', specialLevel: 3, pendingPoints: 1 });
+  for (const [key, character, specialLevel] of [
+    ['4', 'Vaporeon', 2],
+    ['5', 'Leafeon', 3],
+    ['6', 'Umbreon', 1],
+  ] as const) {
+    await ready();
+    await page.keyboard.press(key);
+    expect(await snapshot(page)).toMatchObject({ character, specialLevel, pendingPoints: 1, deaths: 1 });
+    expect((await saved(page)).run?.character).toBe(character);
+  }
   await ready();
   await page.keyboard.press('1');
   expect(await snapshot(page)).toMatchObject({ character: 'Pikachu', specialLevel: 1, lives: 1, deaths: 1 });
@@ -207,9 +220,7 @@ test('campaign switches preserve collected points and spent lives, and restore t
   expect(await snapshot(page)).toMatchObject({ level: 5, character: 'Jolteon', specialLevel: 2, deaths: 1 });
 });
 
-test('reserves inherit the final encounter and losing the last member ends only the campaign', async ({
-  page,
-}) => {
+test('all six teammates inherit the final encounter until the last member falls', async ({ page }) => {
   const data = emptySave();
   data.run = { level: 11, character: 'Pikachu', difficulty: 'normal', deaths: 0 };
   data.points = 45;
@@ -242,14 +253,25 @@ test('reserves inherit the final encounter and losing the last member ends only 
     const game = (window as any).__pq.scene;
     return game.playTime >= game.boss.health.roarUntil;
   });
-  await lose();
-  expect((await saved(page)).run).toMatchObject({ fallen: ['Pikachu'], bossHp: 10, deaths: 1 });
-  await retry('b', 'Flareon');
-  await lose();
-  expect((await saved(page)).run).toMatchObject({ fallen: ['Pikachu', 'Flareon'], deaths: 2 });
-  await retry('Enter', 'Jolteon');
-  await page.keyboard.press('Tab');
-  expect((await snapshot(page)).character).toBe('Jolteon');
+  const fallen: string[] = [];
+  for (const [key, name] of [
+    ['b', 'Flareon'],
+    ['Enter', 'Jolteon'],
+    ['6', 'Umbreon'],
+    ['4', 'Vaporeon'],
+    ['5', 'Leafeon'],
+  ]) {
+    fallen.push((await snapshot(page)).character);
+    await lose();
+    expect((await saved(page)).run).toMatchObject({ fallen, bossHp: 10, deaths: fallen.length });
+    await retry(key, name);
+    expect((await saved(page)).run).toMatchObject({ character: name, fallen });
+  }
+  // Neither cycling nor pressing the fixed slot of any fallen teammate can revive it.
+  for (const key of ['1', '2', '3', '4', '6', 'Tab']) {
+    await page.keyboard.press(key);
+    expect((await snapshot(page)).character).toBe('Leafeon');
+  }
   await lose();
   expect(await saved(page)).toEqual({ ...data, run: null });
   await page.keyboard.press('Enter');

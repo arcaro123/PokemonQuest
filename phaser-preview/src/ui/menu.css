@@ -50,7 +50,7 @@ body:not(:has(.nav)) .prototype-picker, body:has(.menu) #status { display: none;
 /* Sanctuary */
 body:has(.menu) { background: radial-gradient(ellipse at 50% 0, #16363d 0, transparent 70%); }
 .menu { width: min(1120px, 94%); margin: 0 auto; padding: 18px 0 24px; }
-.menu header, .menu footer, .shop-header, .menu-actions, .picks {
+.menu header, .menu footer, .shop-header, .menu-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -96,18 +96,43 @@ body:has(.menu) { background: radial-gradient(ellipse at 50% 0, #16363d 0, trans
   border-radius: 9px;
   background: #0e202dee;
 }
-.picks { margin: 10px 0; gap: 8px; }
-.picks button {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  padding: 8px 0;
-  font-size: .9rem;
-  background: #193442;
+.picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 10px 0;
+  gap: 8px;
 }
-.picks img { display: block; width: 100%; height: 50px; object-fit: contain; image-rendering: pixelated; margin-bottom: 4px; }
-.picks .chosen { background: #403832; color: var(--gold); border-color: var(--gold); box-shadow: inset 0 0 0 1px; }
-.picks .chosen::after { content: ''; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; background: var(--gold); transform: rotate(45deg); }
+.picks [data-character="Pikachu"] { --aura: #ffe064; }
+.picks [data-character="Jolteon"] { --aura: #a4e8ff; }
+.picks [data-character="Flareon"] { --aura: #ff955d; }
+.picks [data-character="Vaporeon"] { --aura: #4edeff; }
+.picks [data-character="Leafeon"] { --aura: #a5e683; }
+.picks [data-character="Umbreon"] { --aura: #c898ff; }
+.picks button, .picks button:hover:enabled {
+  position: relative;
+  min-width: 0;
+  padding: 7px 0 5px;
+  font-size: .9rem;
+  background-color: #152f3e;
+  background-image: radial-gradient(ellipse at 50% 43%, color-mix(in srgb, var(--aura) 34%, transparent), transparent 70%);
+}
+.picks img {
+  display: block;
+  width: 85%;
+  height: 54px;
+  object-fit: contain;
+  object-position: center bottom;
+  margin: 0 auto 4px;
+  filter: drop-shadow(0 2px 2px #07152180);
+}
+.picks button:hover:enabled { background-color: #224455; border-color: var(--aura); }
+.picks .chosen, .picks .chosen:hover:enabled {
+  background-color: #39342f;
+  color: var(--gold);
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 1px;
+}
+.picks .chosen::after { content: ''; position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; background: var(--gold); transform: rotate(45deg); }
 .menu-actions { display: grid; grid-template-columns: minmax(110px, 2fr) minmax(0, 3fr); align-items: end; }
 .menu-actions label { font-size: .8rem; color: var(--muted); }
 .menu-actions select, .menu-actions button { min-height: 44px; font-size: .95rem; padding: .5em .7em; }
@@ -213,7 +238,9 @@ dialog td, dialog th { border-bottom: 1px solid var(--line); padding: 4px; }
   .setup { padding: 10px; }
   .menu-actions select, .menu-actions button { font-size: .84rem; padding: .4em; }
   .summary { width: 90%; }
-  .menu .picks button { font-size: .8rem; }
+  .picks { gap: 6px; }
+  .picks button { font-size: .8rem; }
+  .picks img { height: 48px; }
   .prototype-picker { display: none; }
   .nav { gap: 2px; }
   .menu-bar { font-size: .95rem; }

@@ -1,29 +1,39 @@
 import { test, expect } from '@playwright/test';
 import { captureScene } from './scene-fixture';
+import { enemyArt } from '../src/enemies/art';
+import { enemyScale, speciesFor, walks } from '../src/enemies/appearance';
 
-test('ground enemy keeps its feet on the floor through distinct walk frames', async ({ page }) => {
+test('Sableye keeps its feet on the floor through distinct walk frames', async ({ page }) => {
   await captureScene(page);
-  await page.goto('/?level=4&difficulty=normal');
+  await page.goto('/?level=5&difficulty=normal');
   await page.waitForFunction(() => (window as any).__pq?.snapshot().grounded);
-  const frames = new Set<string>();
+  const frames = new Set<number>();
   for (let i = 0; i < 8; i++) {
-    const wolf = await page.evaluate(() => {
+    const walker = await page.evaluate(() => {
       const { sprite, hp } = (window as any).__pq.scene.enemies.find(
         (e: any) => e.spawn.kind === 'ground_chaser',
       );
-      return { hp, texture: sprite.texture.key, feet: sprite.getBounds().bottom, bottom: sprite.body.bottom };
+      return {
+        hp,
+        texture: sprite.texture.key,
+        frame: Number(sprite.frame.name),
+        feet: sprite.getBounds().bottom - sprite.scaleY,
+        bottom: sprite.body.bottom,
+      };
     });
-    expect(wolf.hp).toBe(4);
-    expect(wolf.feet).toBeCloseTo(670);
-    expect(wolf.bottom).toBeCloseTo(670);
-    frames.add(wolf.texture);
+    expect(walker.hp).toBe(4);
+    expect(walker.texture).toBe('Sableye');
+    expect(walker.feet).toBeCloseTo(670);
+    expect(walker.bottom).toBeCloseTo(670);
+    frames.add(walker.frame);
     await page.waitForTimeout(125);
   }
-  expect([...frames].filter((k) => /^groundRun[1-4]$/.test(k)).length).toBeGreaterThanOrEqual(2);
-  await page.screenshot({ path: 'test-results/enemies-level4.png' });
+  expect(frames.size).toBeGreaterThanOrEqual(2);
+  expect([...frames].every((n) => Number.isInteger(n) && n >= 0 && n < 9)).toBe(true);
+  await page.screenshot({ path: 'test-results/sableye-walk.png' });
 });
 
-for (const level of [1, 3, 5, 7, 9, 10]) {
+for (const level of [1, 3, 4, 5, 7, 9, 10]) {
   test('regional roster level ' + level, async ({ page }) => {
     await captureScene(page);
     await page.goto('/?level=' + level + '&difficulty=dificil');
@@ -33,7 +43,15 @@ for (const level of [1, 3, 5, 7, 9, 10]) {
         kind: spawn.kind,
         x: sprite.x,
         hp,
-        height: sprite.displayHeight,
+        texture: sprite.texture.key,
+        frameWidth: sprite.frame.width,
+        frameHeight: sprite.frame.height,
+        scaleX: sprite.scaleX,
+        scaleY: sprite.scaleY,
+        bodyX: sprite.body.center.x - sprite.x,
+        bodyY: sprite.body.center.y - sprite.y,
+        feet: sprite.getBounds().bottom - sprite.scaleY,
+        surface: spawn.y + spawn.height / 2 + (spawn.kind === 'ground_chaser' ? 0 : 6),
         bodyWidth: sprite.body.width,
         bodyHeight: sprite.body.height,
         width: spawn.width,
@@ -43,12 +61,20 @@ for (const level of [1, 3, 5, 7, 9, 10]) {
       })),
     );
     expect(enemies.length).toBeGreaterThan(0);
-    const heights: Record<string, number> = { patrol: 56, sine: 46, chaser: 50, ground_chaser: 88 };
-    for (const enemy of enemies) {
+    for (const [index, enemy] of enemies.entries()) {
       expect(enemy.hp).toBeGreaterThan(0);
       expect(enemy.x).toBeGreaterThanOrEqual(0);
       expect(enemy.x).toBeLessThanOrEqual(1024);
-      expect(enemy.height).toBeCloseTo(heights[enemy.kind]);
+      const species = speciesFor(level, enemy.kind, index);
+      const art = enemyArt[species];
+      expect(enemy.texture).toBe(species);
+      expect(enemy.frameWidth).toBe(art.frameWidth);
+      expect(enemy.frameHeight).toBe(art.frameHeight);
+      expect(enemy.scaleY).toBeCloseTo(enemyScale(species, enemy.kind));
+      expect(enemy.scaleX).toBeCloseTo(enemy.scaleY);
+      if (walks(species)) expect(enemy.feet).toBeCloseTo(enemy.surface);
+      expect(enemy.bodyX).toBeCloseTo(0);
+      expect(enemy.bodyY).toBeCloseTo(0);
       expect(enemy.bodyWidth).toBeCloseTo(enemy.width);
       expect(enemy.bodyHeight).toBeCloseTo(enemy.heightBeforeScaling);
       expect(enemy.bar).toBe('hp-' + enemy.hp + '-' + enemy.hp);
@@ -101,26 +127,45 @@ test('summoned enemies show one health segment until hit and retain the original
   });
   await page.waitForFunction(() => (window as any).__pq.scene.boss.minions.length === 2);
   const check = await page.evaluate(() => {
-    const boss = (window as any).__pq.scene.boss;
+    const scene = (window as any).__pq.scene;
+    const boss = scene.boss;
     const { sprite, health, bounds } = boss.minions[0];
     const state = {
-      height: sprite.displayHeight,
+      summoned: boss.minions.map((m: any) => m.sprite.texture.key),
+      scale: sprite.scaleY,
       width: bounds.width,
+      height: bounds.height,
       bar: health.texture.key,
       gap: sprite.getBounds().top - health.getBounds().bottom,
     };
     const hit = boss.hitMinion(bounds);
-    return { ...state, hit, destroyed: !health.active, remaining: boss.minions.length };
+    const defeat = scene.children.list.some((item: any) => item.texture?.key === 'DuskullDefeat');
+    return {
+      ...state,
+      hit,
+      defeat,
+      destroyed: !health.active && !sprite.active,
+      remaining: boss.minions.length,
+    };
   });
   expect(check).toMatchObject({
-    height: 46,
+    summoned: ['Duskull', 'Haunter'],
+    scale: enemyScale('Duskull', 'sine'),
+    height: 36,
     width: 36,
+    defeat: true,
     bar: 'hp-1-1',
     hit: true,
     destroyed: true,
     remaining: 1,
   });
   expect(check.gap).toBeGreaterThan(0);
+  await page.waitForFunction(
+    () =>
+      !(window as any).__pq.scene.children.list.some((item: any) => item.texture?.key === 'DuskullDefeat'),
+    undefined,
+    { timeout: 3000 },
+  );
 });
 
 test('landing on a patrol removes a segment and bounces the player', async ({ page }) => {
