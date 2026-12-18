@@ -118,12 +118,17 @@ test('quick taps damage a patrol and a reused projectile takes the new attack si
     player.body.reset(375, patrol.sprite.y);
     player.body.setAllowGravity(false);
   });
-  const patrolHP = async () => (await snapshot(page)).enemies.find((e: any) => e.kind === 'patrol').hp;
-  expect(await patrolHP()).toBe(3);
+  const patrolState = () =>
+    page.evaluate(() => {
+      const patrol = (window as any).__pq.scene.enemies.find((e: any) => e.spawn.kind === 'patrol');
+      return { hp: patrol.hp, bar: patrol.health.visible ? patrol.health.texture.key : null };
+    });
+  await expect.poll(patrolState).toEqual({ hp: 3, bar: 'hp-3-3' });
   await page.keyboard.press('x');
-  await expect.poll(patrolHP).toBe(2);
+  await expect.poll(patrolState).toEqual({ hp: 2, bar: 'hp-3-2' });
   await page.keyboard.press('c');
-  await expect.poll(patrolHP).toBeLessThanOrEqual(0);
+  await expect.poll(patrolState).toEqual({ hp: expect.any(Number), bar: null });
+  expect((await patrolState()).hp).toBeLessThanOrEqual(0);
   expect(
     await page.evaluate(() => {
       const shots = (window as any).__pq.scene.shots.getChildren();
@@ -176,8 +181,14 @@ test('campaign switches preserve collected points and spent lives, and restore t
     specialLevel: 2,
     lives: 0,
     collected: 1,
-    bodyWidth: 22,
+    bodyWidth: expect.closeTo(22, 10),
+    bodyHeight: expect.closeTo(22, 10),
   });
+  const center = await page.evaluate(() => {
+    const { body } = (window as any).__pq.scene.player;
+    return [body.halfWidth, body.halfHeight];
+  });
+  expect(center).toEqual([11, 11]);
   const ready = () =>
     page.waitForFunction(() => {
       const scene = (window as any).__pq.scene;

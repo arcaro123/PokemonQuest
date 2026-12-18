@@ -1,1 +1,47 @@
-import {test,expect} from '@playwright/test';for(const character of ['Pikachu','Jolteon','Flareon'])test(character+' retains dimensions during motion',async({page})=>{await page.goto('/?character='+character);await page.waitForFunction(()=>Boolean((window as any).__pq?.ready));const snap=()=>page.evaluate(()=>(window as any).__pq.snapshot());expect((await snap()).character).toBe(character);const x=(await snap()).x;await page.keyboard.down('ArrowRight');for(let i=0;i<4;i++){await page.waitForTimeout(100);const a=await snap();expect(a.displayWidth).toBeCloseTo(40,0);expect(a.displayHeight).toBeCloseTo(40,0);expect(a.bodyWidth).toBeCloseTo(30,0);expect(a.bodyHeight).toBeCloseTo(30,0);}await page.keyboard.up('ArrowRight');expect((await snap()).x).toBeGreaterThan(x);await page.keyboard.down('ArrowDown');await page.waitForTimeout(100);expect((await snap()).bodyWidth).toBeCloseTo(30,0);await page.keyboard.up('ArrowDown');await page.screenshot({path:'test-results/character-'+character+'.png'});});
+import { test, expect } from '@playwright/test';
+import { captureScene } from './scene-fixture';
+
+for (const character of ['Pikachu', 'Jolteon', 'Flareon']) {
+  test(character + ' keeps its proportions, footing and hitbox across poses', async ({ page }) => {
+    await captureScene(page);
+    await page.goto('/?character=' + character);
+    await page.waitForFunction(() => (window as any).__pq?.snapshot().grounded);
+
+    const checkPose = async (pose: string, height = 60) => {
+      await page.waitForFunction(
+        (key) => (window as any).__pq.scene.player.texture.key === key,
+        character + '-' + pose,
+      );
+      const frame = await page.evaluate(() => {
+        const { player } = (window as any).__pq.scene;
+        return {
+          ...(window as any).__pq.snapshot(),
+          aspect: player.frame.width / player.frame.height,
+          feet: player.getBounds().bottom,
+          bodyBottom: player.body.bottom,
+        };
+      });
+      expect(frame.character).toBe(character);
+      expect(frame.displayHeight).toBeCloseTo(height);
+      expect(frame.displayWidth).toBeCloseTo(height * frame.aspect);
+      expect(frame.bodyWidth).toBeCloseTo(30);
+      expect(frame.bodyHeight).toBeCloseTo(30);
+      expect(frame.feet).toBeCloseTo(frame.y + 15);
+      expect(frame.feet).toBeCloseTo(frame.bodyBottom);
+      return frame.x;
+    };
+
+    const x = await checkPose('idle');
+    await page.keyboard.down('ArrowRight');
+    await checkPose('run0');
+    await checkPose('run1');
+    await page.keyboard.up('ArrowRight');
+    expect(await checkPose('idle')).toBeGreaterThan(x);
+    await page.keyboard.down('ArrowDown');
+    if (character === 'Pikachu') await checkPose('duck', 44);
+    else await checkPose('idle');
+    await page.keyboard.up('ArrowDown');
+    await checkPose('idle');
+    await page.screenshot({ path: 'test-results/character-' + character + '.png' });
+  });
+}

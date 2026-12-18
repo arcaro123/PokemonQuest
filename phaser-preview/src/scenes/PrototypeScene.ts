@@ -1,4 +1,7 @@
 import Phaser from 'phaser';
+import { actorFrame, fitActor } from '../core/actorArt';
+import { createHealth, setHealth, positionHealthBars, enemyHeight } from '../enemies/health';
+import { interactionArea } from '../player/interaction';
 import { ArenaPlatforms } from '../bosses/ArenaPlatforms';
 import { Giratina } from '../bosses/Giratina';
 import { writeSave, LevelRewards, awardMedal, submitRecord, eliminate, type Save } from '../save/profile';
@@ -9,7 +12,7 @@ import { abilities } from '../player/abilities';
 import { arena } from '../bosses/model';
 import { nextLevel, levelURL, LevelTransition } from '../levels/progression';
 import { legacy } from '../core/config';
-import { regionalPlatforms, collectibles, exitFor } from '../levels/regional';
+import { regionalPlatforms, collectibles, exitFor, overlaps } from '../levels/regional';
 import { biomeFor } from '../biomes/regions';
 import { ExitGate } from '../levels/exitGate';
 import { drawTerrain, drawStructure, drawDecoration, supportFor } from '../biomes/terrain';
@@ -92,8 +95,7 @@ export class PrototypeScene extends Phaser.Scene {
     this.specialLevel = this.ability.special;
     this.lives = this.reserves.get(next) ?? this.ability.lives;
     this.player.anims.stop();
-    this.player.setTexture(next.name + '-idle');
-    this.normalizePlayerBody();
+    this.setPose(next.name + '-idle');
     this.hudAt = 0;
     run.character = next.name;
     this.persist();
@@ -181,6 +183,7 @@ export class PrototypeScene extends Phaser.Scene {
   private enemies: {
     sprite: Phaser.Physics.Arcade.Image;
     spawn: EnemySpawn;
+    health: Phaser.GameObjects.Image;
     hp: number;
     motion: EnemyMotion;
     respawnAt: number;
@@ -259,17 +262,27 @@ export class PrototypeScene extends Phaser.Scene {
       return this.vulnerable.setTo(b.x + b.width / 2 - 10, b.y + b.height - 10, 20, 10);
     return this.vulnerable.setTo(b.x, b.y, b.width, b.height);
   }
+  private setPose(key: string) {
+    this.player.setTexture(key, actorFrame(this, key));
+    this.normalizePlayerBody();
+  }
   private normalizePlayerBody() {
-    const body = this.player.body as Phaser.Physics.Arcade.Body;
-    const { size } = this.character;
-    this.player.setDisplaySize(size, size);
-    const sx = Math.abs(this.player.scaleX),
-      sy = Math.abs(this.player.scaleY);
+    const height = this.player.texture.key.endsWith('-duck') ? 44 : this.character.size;
     const w = this.ability.hitbox;
-    body.updateBounds();
-    body.setSize(w / sx, w / sy, false);
-    // Keep feet at the same height when changing animation frame or hitbox.
-    body.setOffset((size - w) / 2 / sx, (size - 5 - w) / sy);
+    fitActor(this.player, height, w, w, 15);
+  }
+  private fitEnemy(sprite: Phaser.Physics.Arcade.Image, spawn: EnemySpawn) {
+    const height = enemyHeight[spawn.kind];
+    fitActor(sprite, height, spawn.width, spawn.height, spawn.height / 2);
+  }
+  private damageEnemy(enemy: (typeof this.enemies)[number], amount: number) {
+    enemy.hp = Math.max(0, enemy.hp - amount);
+    setHealth(enemy.health, enemy.spawn.hp, enemy.hp);
+    if (!enemy.hp) {
+      this.cue('enemyDown', 0.45);
+      enemy.sprite.disableBody(true, true);
+      if (enemy.spawn.kind === 'sine') enemy.respawnAt = this.playTime + respawnDelay(this.level);
+    }
   }
   private navigate(level: number, variant: number) {
     if (!this.transition.claim(this.completed)) return;
@@ -431,9 +444,10 @@ export class PrototypeScene extends Phaser.Scene {
       b.checkCollision.right = false;
       if (terrainArt && p.y < 670) this.arenaPlatforms?.add(p, body, terrainArt);
     }
+    const idle = this.character.name + '-idle';
     this.player = this.physics.add
-      .sprite(120, 630, this.character.name + '-idle')
-      .setDisplaySize(this.character.size, this.character.size)
+      .sprite(120, 630, idle, actorFrame(this, idle))
+      .setDepth(6)
       .setCollideWorldBounds(true);
     this.normalizePlayerBody();
     this.physics.add.collider(
@@ -456,7 +470,10 @@ export class PrototypeScene extends Phaser.Scene {
     for (const member of this.team) {
       this.anims.create({
         key: member.name + '-run',
-        frames: member.run.map((_, i) => ({ key: member.name + '-run' + i })),
+        frames: member.run.map((_, i) => {
+          const key = member.name + '-run' + i;
+          return { key, frame: actorFrame(this, key) };
+        }),
         frameRate: 11,
         repeat: -1,
       });
@@ -562,15 +579,15 @@ export class PrototypeScene extends Phaser.Scene {
     for (const spawn of spawns) {
       const key =
         spawn.kind === 'ground_chaser' ? 'groundEnemy' : spawn.kind === 'sine' ? 'enemy' : spawn.kind;
-      const sprite = this.physics.add
-        .image(spawn.x, spawn.y, key)
-        .setDisplaySize(spawn.width, spawn.height)
-        .setDepth(2);
+      const sprite = this.physics.add.image(spawn.x, spawn.y, key, actorFrame(this, key)).setDepth(4.5);
+      this.fitEnemy(sprite, spawn);
+      sprite.body!.updateFromGameObject();
+      const health = createHealth(sprite, spawn.hp);
       sprite.body!.setAllowGravity(false);
       sprite.body!.setImmovable(true);
       // The patrol controller owns position. Arcade must not add its displacement a second time.
       sprite.body!.moves = false;
-      this.enemies.push({ sprite, spawn, hp: spawn.hp, motion: initialMotion(spawn), respawnAt: 0 });
+      this.enemies.push({ sprite, health, spawn, hp: spawn.hp, motion: initialMotion(spawn), respawnAt: 0 });
     }
     this.physics.add.overlap(
       this.player,
@@ -579,21 +596,12 @@ export class PrototypeScene extends Phaser.Scene {
         if (this.completed || this.entering || this.gameOver) return;
         const e = this.enemies.find((a) => a.sprite === target),
           pb = this.player.body as Phaser.Physics.Arcade.Body;
-        if (e && pb.velocity.y > 100 && pb.prev.y + pb.height <= e.sprite.getBounds().top + 12) {
-          e.hp--;
+        if (e && pb.velocity.y > 100 && pb.prev.y + pb.height <= e.sprite.body!.y + 12) {
+          this.damageEnemy(e, 1);
           this.player.setVelocityY(this.ability.jump * 0.8);
           this.jumps = 1;
           this.effects.burst(e.sprite.x, e.sprite.y, 0xffd989, 8);
-          if (e.hp <= 0) {
-            this.cue('enemyDown', 0.45);
-            e.sprite.disableBody(true, true);
-            if (e.spawn.kind === 'sine') e.respawnAt = this.playTime + respawnDelay(this.level);
-          }
-        } else if (
-          e &&
-          Phaser.Geom.Intersects.RectangleToRectangle(this.damageBounds(), e.sprite.getBounds())
-        )
-          this.hurt();
+        } else if (e && overlaps(this.damageBounds(), e.sprite.body!)) this.hurt();
       },
     );
     this.physics.add.overlap(
@@ -606,13 +614,10 @@ export class PrototypeScene extends Phaser.Scene {
         if (enemy && enemy.sprite.active && state && !state.hit.has(enemy.sprite)) {
           state.hit.add(enemy.sprite);
           const damage = (e: typeof enemy) => {
-            e.hp -= state.spec.damage;
+            this.damageEnemy(e, state.spec.damage);
             this.effects.burst(e.sprite.x, e.sprite.y, state.spec.color, 8, 180, 300, 4, 100);
             if (e.hp <= 0) {
-              this.cue('enemyDown', 0.45);
               this.effects.burst(e.sprite.x, e.sprite.y, 0xffefd5, 12, 240, 380, 4, 160);
-              e.sprite.disableBody(true, true);
-              if (e.spawn.kind === 'sine') e.respawnAt = this.playTime + respawnDelay(this.level);
             }
           };
           damage(enemy);
@@ -827,6 +832,7 @@ export class PrototypeScene extends Phaser.Scene {
             x = dir > 0 ? -q.width / 2 : 1024 + q.width / 2;
           e.motion = { x, y: q.y, dir, alert: false, entering: true };
           e.hp = q.hp;
+          setHealth(e.health, q.hp, q.hp);
           e.respawnAt = 0;
           e.sprite.enableBody(true, x, q.y, true, true);
           for (const state of this.activeShots.values()) state.hit.delete(e.sprite);
@@ -846,7 +852,7 @@ export class PrototypeScene extends Phaser.Scene {
       );
       if (e.motion.alert && !wasAlert) {
         const mark = this.add
-          .text(e.motion.x, e.motion.y - q.height / 2 - 14, '!', {
+          .text(e.motion.x, e.health.y - 22, '!', {
             fontSize: '24px',
             fontStyle: 'bold',
             color: '#ff6a59',
@@ -867,15 +873,14 @@ export class PrototypeScene extends Phaser.Scene {
       if (q.kind === 'ground_chaser') {
         const key = 'groundRun' + (1 + (Math.floor(_time / 120) % 4));
         if (e.sprite.texture.key !== key) {
-          e.sprite.setTexture(key).setDisplaySize(q.width, q.height);
-          const body = e.sprite.body as Phaser.Physics.Arcade.Body;
-          body.updateBounds();
-          body.setSize(q.width / Math.abs(e.sprite.scaleX), q.height / Math.abs(e.sprite.scaleY), true);
+          e.sprite.setTexture(key, actorFrame(this, key));
+          this.fitEnemy(e.sprite, q);
         }
       }
       e.sprite.setFlipX(q.kind === 'ground_chaser' ? e.motion.dir > 0 : e.motion.dir < 0);
       e.sprite.body!.updateFromGameObject();
     }
+    positionHealthBars(this.enemies);
     const k = this.keys,
       b = this.player.body!;
     const dx = Number(k.RIGHT.isDown || k.D.isDown) - Number(k.LEFT.isDown || k.A.isDown);
@@ -898,23 +903,13 @@ export class PrototypeScene extends Phaser.Scene {
     if (k.S.isDown || k.DOWN.isDown) {
       this.player.anims.stop();
       const pose = this.character.name + (this.character.duck ? '-duck' : '-idle');
-      if (this.player.texture.key !== pose) {
-        this.player.setTexture(pose);
-        this.normalizePlayerBody();
-      }
+      if (this.player.texture.key !== pose) this.setPose(pose);
     } else if (dx && b.blocked.down) {
       this.player.play(this.character.name + '-run', true);
-      if (
-        Math.abs(this.player.displayWidth - this.character.size) > 0.01 ||
-        Math.abs(this.player.displayHeight - this.character.size) > 0.01
-      )
-        this.normalizePlayerBody();
     } else {
       this.player.anims.stop();
-      if (this.player.texture.key !== this.character.name + '-idle') {
-        this.player.setTexture(this.character.name + '-idle');
-        this.normalizePlayerBody();
-      }
+      const idle = this.character.name + '-idle';
+      if (this.player.texture.key !== idle) this.setPose(idle);
     }
     const trail = _time >= this.nextTrail;
     if (trail) this.nextTrail = _time + 45;
@@ -1048,7 +1043,7 @@ export class PrototypeScene extends Phaser.Scene {
     }
     if (!this.boss && this.collected === this.totalBalls) {
       this.exit.reveal();
-      if (Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(), this.exit.bounds)) {
+      if (Phaser.Geom.Intersects.RectangleToRectangle(interactionArea(this.player), this.exit.bounds)) {
         this.entering = true;
         this.checkpoint();
         this.player.setVelocity(0);

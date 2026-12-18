@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
+import {actorFrame} from '../core/actorArt';
+import {createHealth,positionHealthBars,enemyHeight} from '../enemies/health';
 import type {Difficulty} from '../enemies/roster';
 import {attackPool,windup,steer,type BossAttack} from './attacks';
 import {BossHealth} from './model';
 import {legacy} from '../core/config';
 type Shot={x:number;y:number;vx:number;vy:number;size:number;until:number;warnUntil:number;homingUntil:number};
-type Minion={sprite:Phaser.GameObjects.Image;dir:number;baseY:number;born:number};
+type Minion={sprite:Phaser.GameObjects.Image;health:Phaser.GameObjects.Image;bounds:Phaser.Geom.Rectangle;dir:number;baseY:number;born:number};
 export class Giratina{
  readonly health:BossHealth;readonly sprite:Phaser.GameObjects.Image;private art:Phaser.GameObjects.Graphics;private label:Phaser.GameObjects.Text;
  private shots:Shot[]=[];private minions:Minion[]=[];private pending:{kind:BossAttack;at:number}|null=null;private dashUntil=0;private dashDir=1;private burstLeft=0;private burstAt=0;private dir=-1;private next=2500;private last='';private started:number;private hitAt=-10000;private finished=false;private deathBlast=false;
@@ -13,7 +15,7 @@ export class Giratina{
  clearProjectiles(){this.shots=[];this.burstLeft=0;}
  hit(damage:number,now:number){const before=this.health.phase;const accepted=this.health.hit(damage,now);if(this.health.phase!==before){this.shots=[];this.pending=null;this.dashUntil=0;this.burstLeft=0;this.scene.cameras.main.shake(500,.006);this.next=now-this.started+2400;}return accepted;}
  get attackState(){return {pending:this.pending?.kind??null,last:this.last,projectiles:this.shots.length,minions:this.minions.length,dashing:this.dashUntil>this.scene.time.now};}
- hitMinion(bounds:Phaser.Geom.Rectangle){const index=this.minions.findIndex(m=>Phaser.Geom.Intersects.RectangleToRectangle(bounds,m.sprite.getBounds()));if(index<0)return false;this.minions[index].sprite.destroy();this.minions.splice(index,1);return true;}
+ hitMinion(bounds:Phaser.Geom.Rectangle){const index=this.minions.findIndex(m=>Phaser.Geom.Intersects.RectangleToRectangle(bounds,m.bounds));if(index<0)return false;this.minions[index].sprite.destroy();this.minions.splice(index,1);return true;}
  update(now:number,delta:number,player:Phaser.Physics.Arcade.Sprite,onHit:()=>void,onWin:()=>void,bounds:Phaser.Geom.Rectangle){
  const h=this.health,t=now-this.started,dt=Math.min(delta,50)/1000;this.art.clear();
  const w=540;this.art.fillStyle(0x221a31,.95).fillRoundedRect(512-w/2-3,60,w+6,21,5);this.art.fillStyle(0xa846a0).fillRect(512-w/2,63,w*h.hp/h.max,15);this.label.setText('GIRATINA · FASE '+h.phase+' · '+h.hp+'/'+h.max);
@@ -34,13 +36,20 @@ export class Giratina{
  else if(kind==='homing'){const n=(this.difficulty==='dificil'?[1,1,2,3]:[1,1,2])[h.phase-1],a=Math.atan2(player.y-y,player.x-x);for(let i=0;i<n;i++){const ang=a+(i-(n-1)/2)*.55;add(x,y,Math.cos(ang)*250*pm,Math.sin(ang)*250*pm,14,0,now+1800+250*i);}}
  else if(kind==='dash'){this.dashDir=dir;this.dashUntil=now+1000;this.scene.cameras.main.shake(250,.004);}
  else if(kind==='burst'){this.burstLeft=(this.difficulty==='dificil'?[3,4,5,6]:[3,3,4])[h.phase-1];this.burstAt=now;}
- else if(kind==='summon'){for(let i=0;i<Math.min(3-this.minions.length,h.phase===4?3:2);i++){const d=i%2===0?1:-1,baseY=210+i*45;const sprite=this.scene.add.image(d>0?30:994,baseY,'enemy').setDisplaySize(36,36).setDepth(5).setFlipX(d<0);this.minions.push({sprite,dir:d,baseY,born:now});}}
+ else if(kind==='summon'){for(let i=0;i<Math.min(3-this.minions.length,h.phase===4?3:2);i++){const d=i%2===0?1:-1,baseY=210+i*45;
+ const sprite=this.scene.add.image(d>0?30:994,baseY,'enemy',actorFrame(this.scene,'enemy')).setDepth(5).setFlipX(d<0);
+ sprite.setScale(enemyHeight.sine/sprite.height);
+ const bounds=new Phaser.Geom.Rectangle(sprite.x-18,baseY-18,36,36);
+ this.minions.push({sprite,bounds,health:createHealth(sprite,1),dir:d,baseY,born:now});}}
  }
  if(this.burstLeft>0&&now>=this.burstAt){const a=Math.atan2(player.y-y,player.x-x);add(x,y,Math.cos(a)*400*pm,Math.sin(a)*400*pm);this.burstLeft--;this.burstAt=now+190;}
 
  const harm=()=>{if(now>=this.hitAt+1400){this.hitAt=now;onHit();}};
  if(Phaser.Geom.Intersects.RectangleToRectangle(bounds,this.sprite.getBounds()))harm();
- for(const m of this.minions){m.sprite.x+=m.dir*155*pm*dt;if(m.sprite.x<20){m.sprite.x=20;m.dir=1;}if(m.sprite.x>1004){m.sprite.x=1004;m.dir=-1;}m.sprite.y=m.baseY+Math.sin((now-m.born)/260)*28;m.sprite.setFlipX(m.dir<0);if(Phaser.Geom.Intersects.RectangleToRectangle(bounds,m.sprite.getBounds()))harm();}
+ for(const m of this.minions){m.sprite.x+=m.dir*155*pm*dt;if(m.sprite.x<20){m.sprite.x=20;m.dir=1;}if(m.sprite.x>1004){m.sprite.x=1004;m.dir=-1;}m.sprite.y=m.baseY+Math.sin((now-m.born)/260)*28;m.sprite.setFlipX(m.dir<0);
+ m.bounds.setPosition(m.sprite.x-18,m.sprite.y-18);
+ if(Phaser.Geom.Intersects.RectangleToRectangle(bounds,m.bounds))harm();}
+ positionHealthBars(this.minions);
  this.shots=this.shots.filter(q=>{if(now>=q.until)return false;if(now<q.warnUntil){this.art.lineStyle(2,0xf6b461,.85).strokeRect(q.x-14,644,28,20);return true;}if(now<q.homingUntil)Object.assign(q,steer(q.vx,q.vy,player.x-q.x,player.y-q.y,dt));q.x+=q.vx*dt;q.y+=q.vy*dt;if(q.x< -80||q.x>1104||q.y>800||q.y< -100)return false;this.art.fillStyle(0x8c38bc,.65).fillCircle(q.x,q.y,q.size+4);this.art.fillStyle(0xe4b2ff).fillCircle(q.x,q.y,q.size);if(Phaser.Geom.Intersects.CircleToRectangle(new Phaser.Geom.Circle(q.x,q.y,q.size),bounds)){harm();return false;}return true;});
  }
 }
