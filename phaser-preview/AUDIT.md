@@ -1,6 +1,6 @@
 # Phaser migration status
 
-The development build lives in `phaser-preview/` on `migration-phaser`. The Pygame games, their storage keys, the website and the Pages deployment are separate. Run these commands in this directory with Node 22 or newer.
+The Phaser source lives in `phaser-preview/`. GitHub Pages builds the release from `main` and serves it at `/PokemonQuest/play-visual/`. The Pygame versions remain available at `play/` and `play-visual-v1/` with their own save keys. Run these commands in this directory with Node 22 or newer.
 
 ```sh
 npm ci
@@ -33,4 +33,4 @@ Unit tests cover level layouts, shop prices, movement modifiers, boss phases, re
 
 Playwright covers the menus, keyboard inputs, pause, attack damage, character collision sizes, deaths, retries and final medals. Separate keyboard tests play level 1 through its exit and defeat the final boss on easy. They start with saved upgrades and use keyboard inputs throughout each level. The eleven-level checkpoint test positions the player, disables regular enemies and applies damage through the boss health API. It verifies level transitions and persistence independently of encounter balance. Test-only scene access is injected into the Playwright response.
 
-All six characters and 18 regional enemies are enabled. See [the art notes](src/player/ASSETS.md) for animation coverage and how to regenerate the first three characters. Full difficulty balance, longer runs on different hardware and asset provenance remain open before release. Nothing on this branch deploys the Phaser build to Pages.
+All six characters and 18 regional enemies are enabled. See [the art notes](src/player/ASSETS.md) for animation coverage and how to regenerate the first three characters. Full difficulty balance, longer runs on different hardware and asset provenance remain open before release. The private review gallery is excluded from the Pages build.

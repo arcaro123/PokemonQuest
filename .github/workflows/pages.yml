@@ -20,11 +20,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: phaser-preview/package-lock.json
+
+      - name: Comprovar i compilar PokémonQuest
+        working-directory: phaser-preview
+        run: |
+          npm ci --no-fund --no-audit
+          npm test
+          npm run build
+          test -s dist/index.html
+          test -s dist/legacy/biomes/santuari.jpg
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      # Copia només el joc a una carpeta i el compila amb pygbag
+      # Conserva les dues edicions anteriors amb el seu propi progrés.
       - name: Compilar amb pygbag
         run: |
           pip install pygbag pygame
@@ -40,13 +55,14 @@ jobs:
           rm -f game_visual/smoke.py game_visual/visual_*.json
           python -m pygbag --build game_visual
 
-      # Pàgina d'inici (per a Google) a l'arrel i el joc a /play/
+      # Mantén l’enllaç principal de l’edició visual.
       - name: Preparar el lloc web
         run: |
-          mkdir -p _site/play _site/play-visual
+          mkdir -p _site/play _site/play-visual _site/play-visual-v1
           cp -r web/. _site/
           cp -r game/build/web/. _site/play/
-          cp -r game_visual/build/web/. _site/play-visual/
+          cp -r game_visual/build/web/. _site/play-visual-v1/
+          cp -r phaser-preview/dist/. _site/play-visual/
           touch _site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
