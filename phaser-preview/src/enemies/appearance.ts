@@ -1,19 +1,13 @@
+import { worldHeight } from '../core/heights';
 import type Phaser from 'phaser';
 import { fitActor } from '../core/actorArt';
 import { enemyArt, type EnemyArtKey } from './art';
 import type { EnemyKind, EnemySpawn } from './roster';
 
 export type Species = Exclude<EnemyArtKey, 'DuskullDefeat' | 'DuskullAttack'>;
-export const enemyHeight: Record<EnemyKind, number> = {
-  sine: 54,
-  patrol: 64,
-  chaser: 58,
-  ground_chaser: 98,
-};
 export const spirits = ['Duskull', 'Haunter', 'Gastly'] as const;
 
-// Pick the artwork separately from the route generator. The same seed gives
-// the same platform, encounter and pickup positions as before.
+// Spawn clearance and rendering must agree on the species for this slot.
 export function speciesFor(level: number, kind: EnemyKind, index: number): Species {
   const flying = kind === 'sine';
   if (level <= 2) {
@@ -27,7 +21,7 @@ export function speciesFor(level: number, kind: EnemyKind, index: number): Speci
   // The ghosts foreshadow the final summons. Keep the three volcanic walkers on ledges.
   if (flying) return spirits[(level + index) % 3];
   if (kind === 'chaser') return 'Magmar';
-  return index % 3 === 0 ? 'Magmar' : index === 1 ? 'Magcargo' : 'Slugma';
+  return index % 3 === 0 ? 'Magmar' : index === 1 && level === 9 ? 'Magcargo' : 'Slugma';
 }
 
 export function loadEnemies(scene: Phaser.Scene, level: number, spawns: EnemySpawn[]) {
@@ -44,10 +38,9 @@ export function loadEnemies(scene: Phaser.Scene, level: number, spawns: EnemySpa
   }
 }
 
-export function enemyScale(species: Species, kind: EnemyKind) {
+export function enemyScale(species: Species, _kind: EnemyKind) {
   const art = enemyArt[species];
-  const maxWidth = kind === 'ground_chaser' ? 132 : 95;
-  return Math.min(enemyHeight[kind] / art.visibleHeight, maxWidth / art.visibleWidth);
+  return worldHeight(species) / art.visibleHeight;
 }
 
 export function createEnemy(scene: Phaser.Scene, spawn: EnemySpawn, species: Species) {
@@ -56,7 +49,10 @@ export function createEnemy(scene: Phaser.Scene, spawn: EnemySpawn, species: Spe
   const grounded = walks(species);
   // Patrol routes start 6px above the surface. Ground creatures use that
   // space for their feet without stretching their existing damage area.
-  const feet = spawn.height / 2 + (grounded && spawn.kind !== 'ground_chaser' ? 6 : 0);
+  const feet =
+    spawn.kind === 'sine'
+      ? worldHeight(species) / 2
+      : spawn.height / 2 + (grounded && spawn.kind !== 'ground_chaser' ? 6 : 0);
   fitActor(
     sprite,
     scale,

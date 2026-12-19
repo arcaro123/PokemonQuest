@@ -117,7 +117,9 @@ export class PrototypeScene extends Phaser.Scene {
   private stompAt = 0;
   private hudAt = 0;
   private hudValue = '';
-  private dropUntil = 0;
+  private droppingFrom?: number;
+  private dropLatched = false;
+  private dropQueued = false;
   private persist() {
     this.saved = writeSave(this.profile);
     if (!this.saved) document.querySelector('#status')!.textContent = 'No s’ha pogut desar la partida.';
@@ -150,7 +152,8 @@ export class PrototypeScene extends Phaser.Scene {
     this.player.body!.reset(120, 630);
     this.jumps = 0;
     this.jumpUntil = 0;
-    this.dropUntil = 0;
+    this.droppingFrom = undefined;
+    this.dropQueued = false;
     this.effects.burst(this.player.x, this.player.y, 0xf9d67d, 12);
     this.tweens.add({
       targets: this.player,
@@ -165,6 +168,7 @@ export class PrototypeScene extends Phaser.Scene {
     if (!ball.active || this.gameOver || this.entering || this.completed) return;
     ball.disableBody(true, true);
     this.collected++;
+    this.exit.progress(this.collected);
     this.effects.burst(ball.x, ball.y, 0xffdc83, 10, 110, 310, 4, 125);
     if (this.campaign) {
       const gained = this.rewards.collect(this.profile, this.level, this.character.name, this.playTime);
@@ -368,7 +372,8 @@ export class PrototypeScene extends Phaser.Scene {
     if (this.level === 11) Giratina.preload(this);
     this.variant = Math.max(0, Math.min(2, Math.trunc(Number(query.get('variant') ?? 1) || 0)));
     this.difficulty = difficultyFor(query.get('difficulty'));
-    this.enemyPlatforms = this.level === 11 ? arena() : regionalPlatforms(this.level, this.variant);
+    this.enemyPlatforms =
+      this.level === 11 ? arena(this.variant) : regionalPlatforms(this.level, this.variant);
     this.spawns = this.level === 11 ? [] : enemySpawns(this.level, this.enemyPlatforms, this.difficulty);
     for (const member of this.team) loadPlayer(this, member);
     loadEnemies(this, this.level, this.spawns);
@@ -425,9 +430,9 @@ export class PrototypeScene extends Phaser.Scene {
       body.setDisplaySize(p.width, p.height).refreshBody().setVisible(false);
       const b = body.body as Phaser.Physics.Arcade.StaticBody;
       b.checkCollision.down = false;
-      b.checkCollision.left = false;
-      b.checkCollision.right = false;
-      if (terrainArt && p.y < 670) this.arenaPlatforms?.add(p, body, terrainArt);
+      b.checkCollision.left = p.height >= 50;
+      b.checkCollision.right = p.height >= 50;
+      if (terrainArt && p.height < 50) this.arenaPlatforms?.add(p, body, terrainArt);
     }
     const idle = this.character.name + '-idle';
     this.player = this.physics.add.sprite(120, 630, idle, 0).setDepth(6).setCollideWorldBounds(true);
@@ -436,11 +441,18 @@ export class PrototypeScene extends Phaser.Scene {
       this.player,
       this.floor,
       undefined,
-      (_p, _floor) =>
-        this.player.body!.velocity.y >= 0 &&
-        (this.player.body as Phaser.Physics.Arcade.Body).prev.y + this.player.body!.height <=
-          (_floor as Phaser.GameObjects.Image).getBounds().top + 8 &&
-        (this.playTime >= this.dropUntil || (_floor as Phaser.GameObjects.Image).y >= 670),
+      (_p, _floor) => {
+        const surface = (_floor as Phaser.Physics.Arcade.Image).body!;
+        // Raised islands also block sideways movement. Only floating shelves
+        // are one-way and can be dropped through by crouching.
+        if (surface.height >= 50) return true;
+        const body = this.player.body as Phaser.Physics.Arcade.Body;
+        return (
+          body.velocity.y >= 0 &&
+          body.prev.y + body.height <= surface.y + 8 &&
+          (this.droppingFrom === undefined || Math.abs(surface.y - this.droppingFrom) > 1)
+        );
+      },
       this,
     );
     if (this.campaign) {
@@ -466,11 +478,18 @@ export class PrototypeScene extends Phaser.Scene {
       string,
       Phaser.Input.Keyboard.Key
     >;
+    const queueDrop = (event: KeyboardEvent) => {
+      if (!event.repeat && !this.dropLatched && this.player.body?.blocked.down && !this.controls.paused)
+        this.dropQueued = true;
+    };
+    for (const key of ['S', 'DOWN']) this.input.keyboard!.on('keydown-' + key, queueDrop);
+    this.events.once('shutdown', () => {
+      for (const key of ['S', 'DOWN']) this.input.keyboard?.off('keydown-' + key, queueDrop);
+    });
     const queueJump = (event: KeyboardEvent) => {
       if (!event.repeat) {
         if (this.keys?.S?.isDown || this.keys?.DOWN?.isDown) {
-          this.dropUntil = this.playTime + 240;
-          this.player.setVelocityY(160);
+          queueDrop(event);
           this.jumpUntil = 0;
         } else this.jumpUntil = this.playTime + 120;
       }
@@ -523,7 +542,7 @@ export class PrototypeScene extends Phaser.Scene {
       this.collect(b as Phaser.Physics.Arcade.Image),
     );
     for (const [i, p] of platforms.entries()) {
-      if (this.level === 11 && p.y < 670) continue;
+      if (this.level === 11 && p.height < 50) continue;
       for (const [j, ratio] of (p.width > 300 ? [0.16, 0.47, 0.79] : [0.22, 0.78]).entries()) {
         const x = p.x + p.width * ratio;
         const size = [24, 30, 36][(i + j) % 3];
@@ -634,6 +653,7 @@ export class PrototypeScene extends Phaser.Scene {
         this.lastFrame = 0;
         this.lastTick = performance.now();
         this.jumpUntil = 0;
+        this.dropQueued = this.dropLatched = false;
         this.basicQueued = this.specialQueued = false;
       },
       // Web Audio applies gain changes asynchronously. Reflect the requested state immediately.
@@ -867,6 +887,23 @@ export class PrototypeScene extends Phaser.Scene {
       this.jumps = 0;
       this.lastGrounded = _time;
     }
+    // Ignore only the surface under our feet. A held key cannot skip a second shelf.
+    const crouching = k.S.isDown || k.DOWN.isDown;
+    const feet = b.y + b.height;
+    if (this.droppingFrom !== undefined && feet > this.droppingFrom + 10) this.droppingFrom = undefined;
+    if (!crouching) this.dropLatched = false;
+    if ((this.dropQueued || (crouching && !this.dropLatched)) && b.blocked.down) {
+      this.dropLatched = crouching;
+      const shelf = this.enemyPlatforms.find(
+        (p) => p.height < 50 && Math.abs(feet - p.y) < 1 && b.x + b.width > p.x && b.x < p.x + p.width,
+      );
+      if (shelf) {
+        this.droppingFrom = shelf.y;
+        this.jumpUntil = 0;
+        this.player.setVelocityY(160);
+      }
+    }
+    this.dropQueued = false;
     if (this.jumpUntil >= _time && this.jumpUntil > 0 && this.jumps < this.ability.jumps) {
       if (this.jumps === 0 && _time - this.lastGrounded > 100) this.jumps = 1;
       this.player.setVelocityY(this.jumps++ === 0 ? this.ability.jump : this.ability.airJump);
@@ -944,7 +981,7 @@ export class PrototypeScene extends Phaser.Scene {
       }
     }
     this.basicQueued = this.specialQueued = false;
-    this.poses.update(_time, k.S.isDown || k.DOWN.isDown, !b.blocked.down || b.velocity.y < 0, !!dx);
+    this.poses.update(_time, crouching, !b.blocked.down || b.velocity.y < 0, !!dx);
     if (this.boss) {
       const bossBounds = this.boss.sprite.getBounds(),
         pb = this.player.body as Phaser.Physics.Arcade.Body;

@@ -1,10 +1,10 @@
+import { worldHeight } from '../core/heights';
 import type Phaser from 'phaser';
 import type { CharacterDefinition, Pose } from './characters';
 import { fitActor } from '../core/actorArt';
 
 export const playerCell = 112;
 const baseline = 104;
-const scale = 60 / 84;
 
 export function loadPlayer(scene: Phaser.Scene, member: CharacterDefinition) {
   const base = import.meta.env.BASE_URL + 'actors/players/' + member.name.toLowerCase() + '/';
@@ -31,7 +31,7 @@ export class PlayerPoses {
   select(member: CharacterDefinition, hitbox: number) {
     this.member = member;
     this.reset();
-    fitActor(this.sprite, scale, hitbox, hitbox, 15, baseline);
+    fitActor(this.sprite, worldHeight(member.name) / 84, hitbox, hitbox, 15, baseline);
   }
   reset() {
     this.casting = undefined;

@@ -63,7 +63,7 @@ export function levelPanel(scene: Phaser.Scene, options: Panel) {
       card.on('pointerover', () => card.setFillStyle(0x456479));
       card.on('pointerout', () => card.setFillStyle(0x263344));
       card.on('pointerdown', () => once(choose));
-      const portrait = scene.add.image(x, 7, name + '-idle', 0).setDisplaySize(78, 78);
+      const portrait = scene.add.image(x, 6, name + '-idle', 0).setDisplaySize(94, 94);
       const shortcut = String(slot) + (i === 0 ? ' · Enter' : i === 1 ? ' · B' : '');
       root.add([
         card,

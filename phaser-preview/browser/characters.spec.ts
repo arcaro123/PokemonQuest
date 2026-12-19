@@ -37,8 +37,9 @@ for (const character of team) {
       expect(frame.character).toBe(character);
       expect(frame.frameWidth).toBe(112);
       expect(frame.frameHeight).toBe(112);
-      expect(frame.height).toBeCloseTo(60);
-      expect(frame.displayHeight).toBeCloseTo(80);
+      const height = [32, 64, 72, 80, 80, 80][team.indexOf(character)];
+      expect(frame.height).toBeCloseTo(height);
+      expect(frame.displayHeight).toBeCloseTo((height * 112) / 84);
       expect(frame.displayWidth).toBeCloseTo(frame.displayHeight);
       expect(frame.bodyWidth).toBeCloseTo(30);
       expect(frame.bodyHeight).toBeCloseTo(30);

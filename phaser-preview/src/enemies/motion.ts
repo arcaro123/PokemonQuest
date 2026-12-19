@@ -38,6 +38,7 @@ export function advanceEnemy(
   if (q.kind === 'sine') {
     const speed = movement(2.5 * [0.9, 1, 1.05, 1, 1.18, 1.12][region]),
       nx = x + dir * speed;
+    const margin = Math.min(q.left, 1024 - q.right);
     if (entering) {
       // A returning flyer must not pass through a platform near the screen edge.
       if (clear(nx, y)) x = nx;
@@ -48,8 +49,8 @@ export function advanceEnemy(
         ).filter((v) => v >= q.height / 2 && v <= 670 - q.height / 2 && clear(x, v) && clear(nx, v));
         if (choices.length) y = choices[0];
       }
-      if (x >= q.width / 2 && x <= 1024 - q.width / 2) entering = false;
-    } else if (nx < q.width / 2 || nx > 1024 - q.width / 2 || !clear(nx, y)) {
+      if (x >= margin && x <= 1024 - margin) entering = false;
+    } else if (nx < margin || nx > 1024 - margin || !clear(nx, y)) {
       dir = -dir;
     } else {
       x = nx;

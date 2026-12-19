@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ca">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0a161c" />
+    <title>Atles de nivells · PokémonQuest</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="review.css" />
+    <script defer src="routes.js"></script>
+    <script defer src="review.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <div class="brand"><i aria-hidden="true"></i> PokémonQuest <span>Revisió privada</span></div>
+        <a class="subtle" href="../" target="_blank" rel="noopener">Obre el santuari</a>
+      </div>
+      <div class="wrap intro">
+        <div>
+          <h1>Atles de nivells</h1>
+          <p>
+            11 nivells i 33 recorreguts. Amplia les captures, prova els salts i marca quins dissenys
+            mantindries.
+          </p>
+        </div>
+        <div class="team" id="team" aria-label="Els sis personatges"></div>
+      </div>
+    </header>
+    <nav aria-label="Salta a un nivell">
+      <div class="wrap tools">
+        <div class="links" id="nav"></div>
+        <div class="actions">
+          <button id="mode" aria-pressed="false">Veure plànols</button>
+          <button class="main" id="report">Revisió <span id="counter">0/33</span></button>
+        </div>
+      </div>
+    </nav>
+    <main class="wrap">
+      <div class="legend">
+        <span>Captures en dificultat normal</span><span>Selecciona una imatge per ampliar-la</span>
+      </div>
+      <div id="grid"></div>
+      <section class="gallery" id="equip">
+        <div class="title"><h2>Els sis personatges</h2></div>
+        <p>
+          Compara els dibuixos a la mateixa mida. Dins del joc, cada metre de la Pokédex equival a 80 píxels.
+        </p>
+        <div class="poses" id="poses" aria-label="Animacions dels personatges"></div>
+        <div id="cast" class="cast"></div>
+      </section>
+      <section class="guide" id="porta">
+        <div class="doors">
+          <img src="tancada.png" alt="Porta amb pany" /><img
+            src="oberta.png"
+            alt="Porta oberta amb les vuit gemmes enceses"
+          />
+        </div>
+        <div>
+          <h2>De la primera bola a la sortida</h2>
+          <p>
+            La porta s’il·lumina amb cada Poké Ball. Quan en tinguis vuit, travessa-la. A la Ciutadella
+            Perduda hauràs de vèncer Giratina.
+          </p>
+          <p>
+            <b>Per provar els nivells cal un teclat.</b> Mou-te amb A i D, salta amb Espai i baixa un pis amb
+            S o ↓. Ataca amb X i fes servir l’especial amb C.
+          </p>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span>Els comentaris es desen només en aquest navegador. Cap marca publica els nivells.</span
+      ><a href="#team">Torna a dalt ↑</a>
+    </footer>
+    <dialog id="detail" aria-labelledby="name">
+      <div class="row">
+        <h2 id="name"></h2>
+        <button class="close" aria-label="Tanca">×</button>
+      </div>
+      <div class="stage" id="stage"></div>
+      <div class="row arrows">
+        <button id="prev" aria-label="Variant anterior">←</button>
+        <button id="swap">Plànol</button>
+        <a id="play" class="button main" href="../" target="_blank" rel="noopener">Prova la variant</a>
+        <button id="next" aria-label="Variant següent">→</button>
+      </div>
+      <div class="feedback">
+        <button id="yes" aria-pressed="false">✓ M’agrada</button>
+        <button id="no" aria-pressed="false">Cal retocar-la</button>
+        <input
+          id="note"
+          aria-label="Comentari sobre la variant"
+          placeholder="Afegeix un comentari…"
+          maxlength="400"
+        />
+      </div>
+    </dialog>
+    <dialog id="summary" aria-labelledby="summaryTitle">
+      <div class="row">
+        <h2 id="summaryTitle">La teva revisió</h2>
+        <button class="close" aria-label="Tanca">×</button>
+      </div>
+      <p id="notice">
+        Copia aquest resum i enganxa’l al xat quan vulguis. Cap opció envia dades ni publica els nivells.
+      </p>
+      <textarea id="result" aria-label="Resum de la revisió" readonly></textarea>
+      <div class="row">
+        <span id="copied" role="status"></span><button id="copy" class="main">Copia el resum</button>
+      </div>
+    </dialog>
+  </body>
+</html>

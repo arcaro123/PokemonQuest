@@ -1,3 +1,4 @@
+import {worldHeight} from '../core/heights';
 import Phaser from 'phaser';
 import {animateEnemy, enemyScale, fadeSpirit, spirits, type Species} from '../enemies/appearance';
 import {createHealth,positionHealthBars} from '../enemies/health';
@@ -12,7 +13,7 @@ export class Giratina{
  private summonCount=0;
  private shots:Shot[]=[];private minions:Minion[]=[];private pending:{kind:BossAttack;at:number}|null=null;private dashUntil=0;private dashDir=1;private burstLeft=0;private burstAt=0;private dir=-1;private next=2500;private last='';private started:number;private hitAt=-10000;private finished=false;private deathBlast=false;
  static preload(scene:Phaser.Scene){for(let i=1;i<=4;i++)scene.load.image('boss'+i,legacy('assets/giratina_'+i+'.png'));}
- constructor(private scene:Phaser.Scene,readonly difficulty:Difficulty,remaining?:number){this.health=new BossHealth(difficulty,remaining);this.started=scene.time.now;this.sprite=scene.add.image(679,550,'boss1').setDisplaySize(290,260).setDepth(3);this.art=scene.add.graphics().setDepth(9);this.label=scene.add.text(512,24,'GIRATINA',{fontSize:'24px',fontStyle:'bold',color:'#f4deff',stroke:'#211331',strokeThickness:4}).setOrigin(.5,0).setDepth(20);}
+ constructor(private scene:Phaser.Scene,readonly difficulty:Difficulty,remaining?:number){this.health=new BossHealth(difficulty,remaining);this.started=scene.time.now;this.sprite=scene.add.image(679,550,'boss1').setScale(worldHeight('Giratina')/76).setOrigin(.5,2/3).setDepth(3);this.art=scene.add.graphics().setDepth(9);this.label=scene.add.text(512,24,'GIRATINA',{fontSize:'24px',fontStyle:'bold',color:'#f4deff',stroke:'#211331',strokeThickness:4}).setOrigin(.5,0).setDepth(20);}
  clearProjectiles(){this.shots=[];this.burstLeft=0;}
  hit(damage:number,now:number){const before=this.health.phase;const accepted=this.health.hit(damage,now);if(this.health.phase!==before){this.shots=[];this.pending=null;this.dashUntil=0;this.burstLeft=0;this.scene.cameras.main.shake(500,.006);this.next=now-this.started+2400;}return accepted;}
  get attackState(){return {pending:this.pending?.kind??null,last:this.last,projectiles:this.shots.length,minions:this.minions.length,dashing:this.dashUntil>this.scene.time.now};}
@@ -21,7 +22,7 @@ export class Giratina{
  const h=this.health,t=now-this.started,dt=Math.min(delta,50)/1000;this.art.clear();
  const w=540;this.art.fillStyle(0x221a31,.95).fillRoundedRect(512-w/2-3,60,w+6,21,5);this.art.fillStyle(0xa846a0).fillRect(512-w/2,63,w*h.hp/h.max,15);this.label.setText('GIRATINA · FASE '+h.phase+' · '+h.hp+'/'+h.max);
  if(h.deadAt!==null){this.shots=[];for(const m of this.minions)m.sprite.destroy();this.minions=[];const age=now-h.deadAt;this.sprite.setAlpha(Math.max(0,1-age/4600)*(Math.floor(age/95)%2===0?.8:1));this.sprite.setTint(0xe4b2ff);if(age<3000){this.art.lineStyle(3,0xf5c1ff,Math.max(0,1-age/3000)).strokeCircle(this.sprite.x,this.sprite.y,45+age*.06);}else{if(!this.deathBlast){this.deathBlast=true;this.scene.cameras.main.flash(240,232,185,255);this.scene.cameras.main.shake(650,.012);}const p=(age-3000)/1600;for(let i=0;i<16;i++){const a=i*Math.PI/8;this.art.fillStyle(0xe4b2ff,Math.max(0,1-p)).fillCircle(this.sprite.x+Math.cos(a)*p*260,this.sprite.y+Math.sin(a)*p*180,Math.max(1,8*(1-p)));}}if(age>=4600&&!this.finished){this.finished=true;onWin();}return;}
- const frame='boss'+(1+Math.floor(t/500)%4);if(this.sprite.texture.key!==frame)this.sprite.setTexture(frame).setDisplaySize(290,260);
+ const frame='boss'+(1+Math.floor(t/500)%4);if(this.sprite.texture.key!==frame)this.sprite.setTexture(frame).setScale(worldHeight('Giratina')/76).setOrigin(.5,2/3);
  this.sprite.setAlpha(now<h.flashUntil&&Math.floor(now/55)%2===0?.45:1);this.sprite.setFlipX(this.dir>0);
  if(now<h.roarUntil){this.art.lineStyle(3,0xda8bff,.7).strokeCircle(this.sprite.x,this.sprite.y,135+Math.sin(now/80)*12);return;}
  const speed=(now<this.dashUntil?({facil:0,normal:660,dificil:840}[this.difficulty]):60)*({facil:.8,normal:1,dificil:1.15}[this.difficulty])*(1+.12*(h.phase-1));if(!this.pending)this.sprite.x+=(now<this.dashUntil?this.dashDir:this.dir)*speed*dt;if(this.sprite.x<175){this.sprite.x=175;this.dir=1;this.dashUntil=0;}if(this.sprite.x>849){this.sprite.x=849;this.dir=-1;this.dashUntil=0;}

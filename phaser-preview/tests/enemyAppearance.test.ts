@@ -63,16 +63,17 @@ it('loads every encountered species, plus the attack and defeat clips wherever D
   expect(enemyArt.Magmar.frames).toBe(9);
 });
 
-it('enlarges the four enemy roles, fitting exceptionally wide silhouettes without distortion', () => {
+it('uses a common scale of 80 world pixels per metre across species and roles', () => {
   const targets: [Species, EnemyKind, number][] = [
-    ['Butterfree', 'sine', 54],
-    ['Scyther', 'patrol', 64],
-    ['Golbat', 'chaser', 58],
-    ['Sableye', 'ground_chaser', 98],
+    ['Butterfree', 'sine', 88],
+    ['Scyther', 'patrol', 120],
+    ['Golbat', 'chaser', 128],
+    ['Sableye', 'ground_chaser', 40],
+    ['Wingull', 'sine', 48],
+    ['Krabby', 'ground_chaser', 32],
   ];
   for (const [species, kind, height] of targets) {
     expect(enemyArt[species].visibleHeight * enemyScale(species, kind)).toBeCloseTo(height);
   }
-  expect(enemyArt.Wingull.visibleWidth * enemyScale('Wingull', 'sine')).toBeCloseTo(95);
-  expect(enemyArt.Krabby.visibleWidth * enemyScale('Krabby', 'ground_chaser')).toBeCloseTo(132);
+  expect(enemyScale('Golbat', 'sine')).toBe(enemyScale('Golbat', 'patrol'));
 });

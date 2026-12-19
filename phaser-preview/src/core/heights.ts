@@ -1,0 +1,30 @@
+// Nominal standing height in decimetres (Pokédex, PokeAPI pokemon.csv).
+// One world scale for the entire party. A relay must never resize a foe.
+export const decimetres = {
+  Pikachu: 4,
+  Jolteon: 8,
+  Flareon: 9,
+  Vaporeon: 10,
+  Leafeon: 10,
+  Umbreon: 10,
+  Beedrill: 10,
+  Butterfree: 11,
+  Scyther: 15,
+  Wingull: 6,
+  Pelipper: 12,
+  Krabby: 4,
+  Zubat: 8,
+  Golbat: 16,
+  Sableye: 5,
+  Snover: 10,
+  Delibird: 9,
+  Froslass: 13,
+  Slugma: 7,
+  Magcargo: 8,
+  Magmar: 13,
+  Gastly: 13,
+  Haunter: 16,
+  Duskull: 8,
+  Giratina: 45,
+} as const;
+export const worldHeight = (name: keyof typeof decimetres) => decimetres[name] * 8;

@@ -1,11 +1,7 @@
 import type { Difficulty } from '../enemies/roster';
 import type { Platform } from '../levels/level1';
-export const arena = (): Platform[] => [
-  { x: 0, y: 670, width: 1024, height: 50 },
-  { x: 110, y: 530, width: 240, height: 30 },
-  { x: 674, y: 530, width: 240, height: 30 },
-  { x: 392, y: 410, width: 240, height: 30 },
-];
+import { layout } from '../levels/layouts';
+export const arena = (variant = 1): Platform[] => layout(11, variant);
 export const bossHP = (d: Difficulty) => (d === 'facil' ? 11 : d === 'normal' ? 22 : 38);
 export const thresholds = (d: Difficulty) =>
   d === 'facil' ? [0.5] : d === 'normal' ? [0.66, 0.33] : [0.75, 0.5, 0.25];
