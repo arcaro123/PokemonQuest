@@ -14,7 +14,7 @@ import { createHealth, setHealth, positionHealthBars } from '../enemies/health';
 import { interactionArea } from '../player/interaction';
 import { ArenaPlatforms } from '../bosses/ArenaPlatforms';
 import { Giratina } from '../bosses/Giratina';
-import { writeSave, LevelRewards, awardMedal, submitRecord, eliminate, type Save } from '../save/profile';
+import { writeSave, LevelRewards, pickupBaseValue, awardMedal, submitRecord, eliminate, type Save } from '../save/profile';
 import { sanctuaryURL } from '../levels/routing';
 import { gameControls } from '../ui/gameControls';
 import { levelPanel } from '../ui/levelPanel';
@@ -36,7 +36,44 @@ import { enemySpawns, difficultyFor, type EnemySpawn, type Difficulty } from '..
 import { createAttackArt, attackTexture } from '../combat/attackArt';
 import { CombatEffects } from '../combat/effects';
 import { basic, special, attackOrigin, inSplash, type Attack } from '../combat/attacks';
+import { ActionSkills, EVOLVE_CHARGE, EVOLVE_SPEED } from '../player/actionSkills';
+import { crossesEnemyTop } from '../combat/stomp';
+import { DynamicPlatforms } from '../levels/DynamicPlatforms';
+
 export class PrototypeScene extends Phaser.Scene {
+  private skills = new ActionSkills();
+  private dynamicPlatforms?: DynamicPlatforms;
+  private skillFx!: Phaser.GameObjects.Graphics;
+  private hint = '';
+  private hintUntil = 0;
+  private revealWasActive = false;
+  private say(message: string) {
+    this.hint = message;
+    this.hintUntil = this.playTime + 2200;
+    this.hudAt = 0;
+  }
+  private drawSkills(now: number) {
+    const reveal = this.skills.revealRemaining(now) > 0;
+    this.skillFx.clear();
+    if (reveal || this.revealWasActive) {
+      const bright = !reveal || Math.floor(now / 170) % 2 === 0;
+      for (const ball of this.balls.getChildren() as Phaser.Physics.Arcade.Image[]) {
+        if (!ball.active) continue;
+        ball.setAlpha(bright ? 1 : 0.42);
+        if (reveal && bright) {
+          this.skillFx.lineStyle(4, 0xffe786, 1).strokeCircle(ball.x, ball.y, 26);
+          this.skillFx.lineBetween(ball.x, ball.y - 36, ball.x, ball.y - 26);
+        }
+      }
+      this.revealWasActive = reveal;
+    }
+    const evolved = this.skills.evolveRemaining(this.character.name, now);
+    if (evolved || this.skills.dodging(now)) {
+      const body = this.player.body!;
+      this.skillFx.lineStyle(evolved ? 3 : 2, evolved ? 0xfce274 : 0x7ceeff, 0.85);
+      this.skillFx.strokeCircle(body.center.x, body.center.y, evolved ? 26 + Math.sin(now / 110) * 2 : 19);
+    }
+  }
   private poses!: PlayerPoses;
   private sky!: SkyHazards;
   private skyGraphics!: Phaser.GameObjects.Graphics;
@@ -101,6 +138,13 @@ export class PrototypeScene extends Phaser.Scene {
       return;
     this.switchReady = this.playTime + 800;
     this.reserves.set(this.character, this.lives);
+    this.skills.cancelEvolution();
+    this.skills.cancelDodge();
+    this.equipTeammate(next);
+  }
+  private equipTeammate(next: CharacterDefinition) {
+    const run = this.profile.run;
+    if (!run) return;
     this.character = next;
     this.ability = abilities(this.profile, next.name);
     this.specialLevel = this.ability.special;
@@ -127,7 +171,7 @@ export class PrototypeScene extends Phaser.Scene {
   private cue(key: string, volume = 1) {
     if (!this.profile.muted && this.cache.audio.exists(key)) this.sound.play(key, { volume });
   }
-  private hurt() {
+  private hurt(isFall = false) {
     if (
       this.completed ||
       this.entering ||
@@ -136,7 +180,22 @@ export class PrototypeScene extends Phaser.Scene {
       this.boss?.health.deadAt != null
     )
       return;
+    if (!isFall && this.skills.dodging(this.playTime)) return;
+    if (!isFall && this.skills.absorb(this.character.name, this.playTime)) {
+      this.respawnShield = this.playTime + 850;
+      this.effects.burst(this.player.x, this.player.y, 0xffeb89, 16);
+      this.say('L’evolució ha absorbit el cop');
+      return;
+    }
     this.respawnShield = this.playTime + 2000;
+    this.skills.loseLife(this.character.name);
+    const lost = this.rewards.forfeit(this.character.name);
+    for (const [shot, state] of this.activeShots) {
+      if (state.owner !== this.character) continue;
+      shot.disableBody(true, true);
+      this.activeShots.delete(shot);
+    }
+    if (lost) this.say('Punts perduts: −' + lost);
     if (this.campaign && this.profile.run) {
       this.deaths = ++this.profile.run.deaths;
       if (!this.lives) {
@@ -169,10 +228,11 @@ export class PrototypeScene extends Phaser.Scene {
     ball.disableBody(true, true);
     this.collected++;
     this.exit.progress(this.collected);
+    this.skills.addCharge(this.character.name);
     this.effects.burst(ball.x, ball.y, 0xffdc83, 10, 110, 310, 4, 125);
-    if (this.campaign) {
-      const gained = this.rewards.collect(this.profile, this.level, this.character.name, this.playTime);
-      const combo = this.rewards.combo;
+    {
+      const gained = this.campaign ? this.rewards.collect(this.profile, this.level, this.character.name, this.playTime) : pickupBaseValue(this.level);
+      const combo = this.campaign ? this.rewards.combo : 0;
       const label = this.add
         .text(ball.x, ball.y - 20, '+' + gained + (combo >= 2 ? '  ×' + combo : ''), {
           fontSize: '20px',
@@ -218,6 +278,7 @@ export class PrototypeScene extends Phaser.Scene {
     Phaser.Physics.Arcade.Image,
     {
       spec: Attack;
+      owner: CharacterDefinition;
       bossBonus: number;
       until: number;
       born: number;
@@ -236,18 +297,40 @@ export class PrototypeScene extends Phaser.Scene {
     this.cue('death', 0.5);
     const remaining = eliminate(this.profile, this.boss?.health.hp);
     const run = this.profile.run;
-    const variant = (this.variant + 1) % 3;
+    const variant = this.boss ? (this.variant + 1) % 3 : this.variant;
     if (run) run.variant = variant;
     this.persist();
     const retry = (character: (typeof remaining)[number]) => {
       if (!run) return;
-      run.character = character;
-      this.persist();
-      if (this.saved) location.replace(levelURL(location.href, this.level, variant));
-      else this.sanctuary();
+      if (!this.boss) {
+        closePanel();
+        this.reserves.delete(this.character);
+        this.equipTeammate(characters[character]);
+        this.player.setAlpha(1).setPosition(120, 630).setVelocity(0);
+        this.player.body!.reset(120, 630);
+        this.jumps = this.jumpUntil = 0;
+        this.dropLatched = this.dropQueued = false;
+        this.droppingFrom = undefined;
+        this.respawnShield = this.playTime + 2000;
+        this.lastTick = performance.now();
+        this.input.keyboard?.resetKeys();
+        for (const shot of this.activeShots.keys()) shot.disableBody(true, true);
+        this.activeShots.clear();
+        this.physics.resume();
+        this.gameOver = false;
+        this.controls.enablePause();
+        this.say(character + ' continua el nivell');
+        document.querySelector('#status')!.textContent = biomeFor(this.level).name + ' · Equip ' + this.team.length + '/6';
+        if (this.cache.audio.exists('music')) this.sound.play('music', { loop: true, volume: 0.38 });
+      } else {
+        run.character = character;
+        this.persist();
+        if (this.saved) location.replace(levelURL(location.href, this.level, variant));
+        else this.sanctuary();
+      }
     };
     const [first, second] = remaining;
-    levelPanel(this, {
+    const closePanel = levelPanel(this, {
       title: first ? 'HA CAIGUT ' + this.character.name.toUpperCase() : 'FI DE LA PARTIDA',
       summary:
         'Nivell ' +
@@ -272,7 +355,7 @@ export class PrototypeScene extends Phaser.Scene {
           ? 'Conserves els punts, les millores i les medalles.'
           : (this.boss
               ? 'Vida restant del cap final ' + this.boss.health.hp
-              : 'Tornaràs a començar el nivell') + '  ·  Esc per tornar al santuari',
+              : 'Es conserven les Poké Balls trobades pels companys') + '  ·  Esc per tornar al santuari',
     });
   }
   // Crouching affects damage, without moving the feet or resizing platform collisions.
@@ -455,12 +538,13 @@ export class PrototypeScene extends Phaser.Scene {
       },
       this,
     );
+    this.dynamicPlatforms = new DynamicPlatforms(this, this.level, this.variant, this.player, () => this.droppingFrom);
     if (this.campaign) {
-      const team = this.team;
       const select = (event: KeyboardEvent) => {
         if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         if (event.target !== document.body && event.target !== this.game.canvas) return;
         // Numeric shortcuts retain their slots even when a teammate has fallen.
+        const team = this.team;
         const target =
           event.code === 'Tab'
             ? team[(team.indexOf(this.character) + 1) % team.length]
@@ -495,7 +579,26 @@ export class PrototypeScene extends Phaser.Scene {
       }
     };
     const queueAttack = (event: KeyboardEvent) => {
-      if (event.repeat || this.result || this.gameOver) return;
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+          this.result || this.gameOver || !this.controls || this.controls.paused ||
+          (event.target !== document.body && event.target !== this.game.canvas)) return;
+      if (event.code === 'KeyQ' && !this.boss && this.collected < this.totalBalls) {
+        if (this.skills.reveal(this.playTime)) this.say('Les Poké Balls pendents s’il·luminen');
+        else this.say('Ja has fet servir la pista');
+      }
+      if (event.code === 'KeyE') {
+        if (this.skills.evolve(this.character.name, this.playTime)) {
+          this.effects.burst(this.player.x, this.player.y, 0xffe88a, 18);
+          this.say('Evolució activa!');
+        } else this.say(this.skills.canEvolve ? 'Falta càrrega per evolucionar' : 'Evolució ja utilitzada');
+      }
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+        const k = this.keys;
+        const direction = Number(k.RIGHT.isDown || k.D.isDown) - Number(k.LEFT.isDown || k.A.isDown);
+        if (this.skills.dodge(this.playTime, this.ability.dodge, direction || this.facing))
+          this.effects.burst(this.player.x, this.player.y, 0x8beeff, 8);
+        else if (!this.ability.dodge) this.say('Desbloqueja l’esquiva a la botiga');
+      }
       if (event.code === 'KeyX' || event.code === 'KeyJ') this.basicQueued = true;
       if (event.code === 'KeyC' || event.code === 'KeyK') this.specialQueued = true;
     };
@@ -505,11 +608,12 @@ export class PrototypeScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       for (const key of ['SPACE', 'UP', 'W']) this.input.keyboard?.off('keydown-' + key, queueJump);
     });
+    const ballValue = pickupBaseValue(this.level);
     const ballArt = this.make.graphics({ x: 0, y: 0 }, false);
     ballArt.fillStyle(0x171b26).fillCircle(20, 20, 19);
     ballArt.fillStyle(0xf4f0e5).fillCircle(20, 20, 16);
     ballArt
-      .fillStyle(0xd83337)
+      .fillStyle(ballValue === 3 ? 0x9162e4 : ballValue === 2 ? 0xe59a25 : 0xd83337)
       .slice(20, 20, 16, Math.PI, Math.PI * 2, false)
       .fillPath();
     ballArt.fillStyle(0x262a34).fillRect(4, 18, 32, 4);
@@ -517,6 +621,7 @@ export class PrototypeScene extends Phaser.Scene {
     ballArt.fillStyle(0xffffff).fillCircle(20, 20, 4);
     ballArt.fillStyle(0xffb5a4).fillRect(10, 9, 7, 3);
     ballArt.lineStyle(1, 0xf5df9e, 0.65).strokeCircle(20, 20, 19);
+    for (let i = 0; i < ballValue - 1; i++) ballArt.fillStyle(0xfff1ad).fillCircle(18 + i * 7, 11, 2.4);
     ballArt.generateTexture('collectible-ball', 40, 40);
     ballArt.destroy();
     this.balls = this.physics.add.staticGroup();
@@ -557,6 +662,7 @@ export class PrototypeScene extends Phaser.Scene {
     else
       this.boss = new Giratina(this, this.difficulty, this.campaign ? this.profile.run?.bossHp : undefined);
     this.effects = new CombatEffects(this);
+    this.skillFx = this.add.graphics().setDepth(10);
     this.skyGraphics = this.add.graphics().setDepth(5);
     this.shots = this.physics.add.group({ allowGravity: false, maxSize: 24 });
     createAttackArt(this);
@@ -585,12 +691,13 @@ export class PrototypeScene extends Phaser.Scene {
         if (this.completed || this.entering || this.gameOver) return;
         const e = this.enemies.find((a) => a.sprite === target),
           pb = this.player.body as Phaser.Physics.Arcade.Body;
-        if (e && pb.velocity.y > 100 && pb.prev.y + pb.height <= e.sprite.body!.y + 12) {
-          this.damageEnemy(e, 1);
+        if (e && e.sprite.active && crossesEnemyTop(pb, e.sprite.body!)) {
+          this.damageEnemy(e, 1 + Number(this.skills.evolveRemaining(this.character.name, this.playTime) > 0));
+          this.respawnShield = Math.max(this.respawnShield, this.playTime + 150);
           this.player.setVelocityY(this.ability.jump * 0.8);
           this.jumps = 1;
           this.effects.burst(e.sprite.x, e.sprite.y, 0xffd989, 8);
-        } else if (e && overlaps(this.damageBounds(), e.sprite.body!)) this.hurt();
+        } else if (e?.sprite.active && overlaps(this.damageBounds(), e.sprite.body!)) this.hurt();
       },
     );
     this.physics.add.overlap(
@@ -708,6 +815,12 @@ export class PrototypeScene extends Phaser.Scene {
           muted: this.profile.muted,
           elapsedMs: this.elapsed,
           pendingPoints: this.rewards.points,
+          revealMs: this.skills.revealRemaining(this.playTime),
+          evolveMs: this.skills.evolveRemaining(this.character.name, this.playTime),
+          evolveCharge: this.skills.chargeFor(this.character.name),
+          dodging: this.skills.dodging(this.playTime),
+          dodgeCooldown: this.skills.dodgeCooldown(this.playTime),
+          pickupValue: pickupBaseValue(this.level),
           combo: this.rewards.combo,
           vx: this.player.body!.velocity.x,
           jumps: this.jumps,
@@ -783,6 +896,8 @@ export class PrototypeScene extends Phaser.Scene {
 
     this.effects.update(delta);
     if (this.completed || this.entering || this.gameOver) return;
+    this.dynamicPlatforms?.update(_time);
+    this.drawSkills(_time);
     const hit = this.boss ? false : this.sky.update(_time - this.sceneTimeStart, delta, this.damageBounds());
     this.skyGraphics.clear();
     for (const h of this.sky.items) {
@@ -808,7 +923,7 @@ export class PrototypeScene extends Phaser.Scene {
       this.hurt();
     }
     if (this.player.y >= 700) {
-      this.hurt();
+      this.hurt(true);
       if (!this.gameOver && this.player.y >= 700) this.player.setPosition(120, 630).setVelocity(0);
     }
     if (this.gameOver) return;
@@ -877,7 +992,11 @@ export class PrototypeScene extends Phaser.Scene {
     const k = this.keys,
       b = this.player.body!;
     const dx = Number(k.RIGHT.isDown || k.D.isDown) - Number(k.LEFT.isDown || k.A.isDown);
-    this.player.setVelocityX(dx * this.ability.speed);
+    const evolving = this.skills.evolveRemaining(this.character.name, _time) > 0;
+    const dodging = this.skills.dodging(_time);
+    this.player.setVelocityX(dodging
+      ? this.skills.dodgeDirection * Math.min(780, this.ability.speed + 290)
+      : dx * Math.round(this.ability.speed * (evolving ? EVOLVE_SPEED : 1)));
     if (b.velocity.y > this.ability.maxFall) this.player.setVelocityY(this.ability.maxFall);
     if (dx) {
       this.facing = dx;
@@ -896,7 +1015,7 @@ export class PrototypeScene extends Phaser.Scene {
       this.dropLatched = crouching;
       const shelf = this.enemyPlatforms.find(
         (p) => p.height < 50 && Math.abs(feet - p.y) < 1 && b.x + b.width > p.x && b.x < p.x + p.width,
-      );
+      ) ?? this.dynamicPlatforms?.supportingShelf();
       if (shelf) {
         this.droppingFrom = shelf.y;
         this.jumpUntil = 0;
@@ -959,7 +1078,8 @@ export class PrototypeScene extends Phaser.Scene {
       shot.body!.setSize(shot.width, shot.height, true);
       shot.body!.updateFromGameObject();
       this.activeShots.set(shot, {
-        spec,
+        spec: evolving ? { ...spec, damage: spec.damage + 1 } : spec,
+        owner: this.character,
         bossBonus: this.ability.bossBonus,
         until: _time + spec.lifeMs,
         born: _time,
@@ -994,7 +1114,8 @@ export class PrototypeScene extends Phaser.Scene {
         _time >= this.stompAt
       ) {
         this.stompAt = _time + 550;
-        this.boss.hit(1 + this.ability.bossBonus, _time);
+        if (this.boss.hit(1 + this.ability.bossBonus + Number(evolving), _time))
+          this.skills.addCharge(this.character.name);
         this.boss.clearProjectiles();
         this.player.setVelocityY(this.ability.bounce);
         this.respawnShield = Math.max(this.respawnShield, _time + 350);
@@ -1033,7 +1154,8 @@ export class PrototypeScene extends Phaser.Scene {
           Phaser.Geom.Intersects.RectangleToRectangle(shot.getBounds(), this.boss.sprite.getBounds())
         ) {
           state.hit.add(this.boss.sprite as unknown as Phaser.Physics.Arcade.Image);
-          this.boss.hit(state.spec.damage + state.bossBonus, _time);
+          if (this.boss.hit(state.spec.damage + state.bossBonus, _time))
+            this.skills.addCharge(state.owner.name);
           if (!state.spec.follow) {
             shot.disableBody(true, true);
             this.activeShots.delete(shot);
@@ -1093,7 +1215,14 @@ export class PrototypeScene extends Phaser.Scene {
         ' s\n' +
         (this.specialLevel === 0
           ? 'Atacs bloquejats'
-          : 'Especial ' + this.specialLevel + '  ·  ' + (cd ? cd.toFixed(1) + ' s' : 'A punt'));
+          : 'Especial ' + this.specialLevel + '  ·  ' + (cd ? cd.toFixed(1) + ' s' : 'A punt')) +
+        '\n' +
+        (this.boss ? '' : 'Q: ' + (this.skills.canReveal ? '1 pista' : 'usada') + '  ·  ') +
+        'E: ' + (evolving ? Math.ceil(this.skills.evolveRemaining(this.character.name, _time) / 1000) + ' s'
+          : !this.skills.canEvolve ? 'usada' : this.skills.chargeFor(this.character.name) + '/' + EVOLVE_CHARGE) +
+        '  ·  ⇧: ' + (!this.ability.dodge ? 'bloq.' : this.skills.dodgeCooldown(_time)
+          ? (this.skills.dodgeCooldown(_time) / 1000).toFixed(1) + ' s' : 'a punt') +
+        (this.hintUntil > _time ? '\n' + this.hint : '');
       if (other !== this.hudRightValue) {
         this.hudRightValue = other;
         this.hudRight.setText(other);

@@ -17,10 +17,10 @@ function storage(initial: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shop', () => {
-  it('uses the original round-to-even prices and limits every purchase to its own ranks', () => {
+  it('uses progressive prices and limits every purchase to its own ranks', () => {
     const save = emptySave();
-    expect(upgrades.Jolteon[0].costs).toEqual([12, 25, 38]);
-    expect(upgrades.Jolteon[2].costs).toEqual([18, 35]);
+    expect(upgrades.Jolteon[0].costs).toEqual([18, 45, 83]);
+    expect(upgrades.Jolteon[2].costs).toEqual([25, 63]);
     expect(purchase(save, 'Pikachu', 'cua')).toBe(false);
     expect(purchase(save, 'Jolteon', 'cua')).toBe(false);
     for (const character of Object.keys(upgrades) as CharacterName[]) {
@@ -49,7 +49,7 @@ describe('level rewards', () => {
   it('credits the 3rd and subsequent fast pickups and resets after a gap', () => {
     const save = emptySave();
     const rewards = new LevelRewards();
-    expect([0, 1500, 3000, 3120, 4621].map(ms => rewards.collect(save, 5, 'Pikachu', ms))).toEqual([1, 1, 2, 2, 1]);
+    expect([0, 1500, 3000, 3120, 4621].map(ms => rewards.collect(save, 4, 'Pikachu', ms))).toEqual([1, 1, 2, 2, 1]);
     expect(rewards.combo).toBe(1);
     expect(rewards.points).toBe(7);
     expect(save.points).toBe(0);
@@ -133,14 +133,14 @@ describe('persistence', () => {
 
   it('imports visual Python data only into an absent Phaser profile and never edits the original', () => {
     const legacy = {
-      pokequest_save_visual: JSON.stringify({points: 25, upgrades: {Pikachu: {cua: 1}, unavailable: {unknown: 1}}}),
+      pokequest_save_visual: JSON.stringify({points: 35, upgrades: {Pikachu: {cua: 1}, unavailable: {unknown: 1}}}),
       pokequest_records_visual: JSON.stringify({'3': 21, boss_normal: 45.3, boss: 84}),
       pokequest_medals_visual: JSON.stringify({facil: {completed: true, no_deaths: true}}),
       pokequest_save: JSON.stringify({points: 130})
     };
     const values = storage(legacy);
     const save = readSave();
-    expect(save.points).toBe(25);
+    expect(save.points).toBe(35);
     expect(save.upgrades).toEqual({Pikachu: {cua: 1}});
     expect(bestTime(save, 3, 'dificil')).toBe(21);
     expect(bestTime(save, 11, 'normal')).toBe(45.3);

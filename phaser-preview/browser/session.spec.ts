@@ -57,11 +57,12 @@ test('pause freezes play time, cooldowns and position, mute survives a death and
   await page.waitForFunction(() => (window as any).__pq.snapshot().gameOver);
   expect(await saved(page)).toMatchObject({ muted: true, points: 34, run: { level: 5, deaths: 2 } });
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => (window as any).__pq?.snapshot().variant === 1);
+  await page.waitForFunction(() => (window as any).__pq?.snapshot().character === 'Jolteon');
   expect(await snapshot(page)).toMatchObject({
     level: 5,
     deaths: 2,
     character: 'Jolteon',
+    variant: 0,
     lives: 0,
     gameOver: false,
     muted: true,
@@ -154,7 +155,7 @@ test('a victory after dying earns a regular medal even when leaving during the f
   expect((await saved(page)).medals.normal).toEqual({ completed: true, noDeaths: false });
 });
 
-test('campaign switches preserve collected points and spent lives, and restore the active member', async ({
+test('campaign switches preserve collected Poké Balls and spent lives, and restore the active member', async ({
   page,
 }) => {
   const data = emptySave();
@@ -173,6 +174,7 @@ test('campaign switches preserve collected points and spent lives, and restore t
     player.body.reset(ball.x, ball.y);
   });
   await expect.poll(async () => (await snapshot(page)).collected).toBe(1);
+  expect((await snapshot(page)).pendingPoints).toBe(2);
   await page.evaluate(() => {
     (window as any).__pq.scene.player.body.reset(500, 702);
   });
@@ -199,7 +201,7 @@ test('campaign switches preserve collected points and spent lives, and restore t
     });
   await ready();
   await page.keyboard.press('Tab');
-  expect(await snapshot(page)).toMatchObject({ character: 'Flareon', specialLevel: 3, pendingPoints: 1 });
+  expect(await snapshot(page)).toMatchObject({ character: 'Flareon', specialLevel: 3, pendingPoints: 0 });
   for (const [key, character, specialLevel] of [
     ['4', 'Vaporeon', 2],
     ['5', 'Leafeon', 3],
@@ -207,7 +209,7 @@ test('campaign switches preserve collected points and spent lives, and restore t
   ] as const) {
     await ready();
     await page.keyboard.press(key);
-    expect(await snapshot(page)).toMatchObject({ character, specialLevel, pendingPoints: 1, deaths: 1 });
+    expect(await snapshot(page)).toMatchObject({ character, specialLevel, pendingPoints: 0, deaths: 1 });
     expect((await saved(page)).run?.character).toBe(character);
   }
   await ready();

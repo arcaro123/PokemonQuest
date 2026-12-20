@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';test('sanctuary purchases persist and campaign starts with bought ability',async({page})=>{
- await page.addInitScript(()=>{if(!localStorage.getItem('pokemonquest-phaser-v1'))localStorage.setItem('pokemonquest-phaser-v1',JSON.stringify({points:25,upgrades:{},medals:{},run:null,muted:true}));});
+ await page.addInitScript(()=>{if(!localStorage.getItem('pokemonquest-phaser-v1'))localStorage.setItem('pokemonquest-phaser-v1',JSON.stringify({points:35,upgrades:{},medals:{},run:null,muted:true}));});
  await page.goto('/?menu=1');await expect(page.getByRole('heading',{name:'PokémonQuest'})).toBeVisible();
  await page.locator('article').filter({hasText:'Llamp elèctric'}).getByRole('button').click();await expect(page.getByText('Punts disponibles: 0')).toBeVisible();
  await page.reload();await expect(page.locator('article').filter({hasText:'Llamp elèctric'})).toContainText('1/3');

@@ -8,15 +8,16 @@ import {legacyProfile} from '../saves/legacy';
 export type Upgrade = {id: string; name: string; description: string; costs: number[]};
 
 function item(id: string, name: string, description: string, baseCosts: number[]): Upgrade {
-  // Python's round(base * 2.5) chooses the even neighbour on a tie.
-  const costs = baseCosts.map(base => {
-    const price = base * 2.5;
-    return Number.isInteger(price) ? price : 2 * Math.round(price / 2);
-  });
+  // Keep the first rank attainable, while higher ranks consume a larger share of
+  // the richer late-level economy. Prices are fixed so an unfinished run never
+  // discounts a rank, and existing purchased ranks require no migration.
+  const costs = baseCosts.map((base, rank) => Math.ceil(base * (3.5 + rank)));
   return {id, name, description, costs};
 }
 
 // Upgrade definitions may be shared. Purchased ranks are always stored per character.
+export const DODGE_UPGRADE_ID = 'esquiva';
+const dodge = item(DODGE_UPGRADE_ID, 'Esquiva', 'Prem Majúscules esquerra o dreta per esquivar un instant. Cal esperar abans de repetir-ho.', [12]);
 const tripleJump = item('triple_salt', 'Triple salt', 'Un tercer salt a l’aire', [8]);
 const bonusPoints = item('punts_extra', 'Punts extra', '+1 punt per Poké Ball per cada millora', [6, 12]);
 const extraLife = item('vida_extra', 'Vida extra', 'Una vida més per nivell. Reviure compta com a mort.', [12, 20]);
@@ -34,42 +35,48 @@ export const upgrades: Record<CharacterName, Upgrade[]> = {
     bonusPoints,
     item('rebot', 'Rebot elèctric', 'Rebot més alt en trepitjar el cap final', [5, 10]),
     extraLife,
-    item('cua', 'Llamp elèctric', 'Desbloqueja i millora els atacs', [10, 18, 28])
+    item('cua', 'Llamp elèctric', 'Desbloqueja i millora els atacs', [10, 18, 28]),
+    dodge
   ],
   Jolteon: [
     speed,
     glide,
     agility,
     magnet,
-    item('plasma', 'Ona de plasma', 'Desbloqueja i millora els atacs', [10, 18, 28])
+    item('plasma', 'Ona de plasma', 'Desbloqueja i millora els atacs', [10, 18, 28]),
+    dodge
   ],
   Flareon: [
     highJump,
     airJump,
     item('mal_boss', 'Foc intens', 'Dany addicional al cap final', [12, 22]),
     slow,
-    item('foc', 'Cometa de foc', 'Desbloqueja i millora els atacs', [10, 18, 28])
+    item('foc', 'Cometa de foc', 'Desbloqueja i millora els atacs', [10, 18, 28]),
+    dodge
   ],
   Vaporeon: [
     glide,
     airJump,
     extraLife,
     magnet,
-    item('aigua', 'Onada', 'Desbloqueja els atacs i millora l’onada que travessa els enemics', [10, 18, 28])
+    item('aigua', 'Onada', 'Desbloqueja els atacs i millora l’onada que travessa els enemics', [10, 18, 28]),
+    dodge
   ],
   Leafeon: [
     speed,
     tripleJump,
     agility,
     bonusPoints,
-    item('fulles', 'Fulles tallants', 'Desbloqueja els atacs i millora el tall de fulles a curta distància', [10, 18, 28])
+    item('fulles', 'Fulles tallants', 'Desbloqueja els atacs i millora el tall de fulles a curta distància', [10, 18, 28]),
+    dodge
   ],
   Umbreon: [
     agility,
     highJump,
     slow,
     item('mal_boss', 'Nit profunda', 'Dany addicional al cap final', [12, 22]),
-    item('ombra', 'Eclipsi', 'Desbloqueja els atacs i amplia la zona de l’explosió d’ombra', [10, 18, 28])
+    item('ombra', 'Eclipsi', 'Desbloqueja els atacs i amplia la zona de l’explosió d’ombra', [10, 18, 28]),
+    dodge
   ]
 };
 export const specialId: Record<CharacterName, string> = {
@@ -246,25 +253,49 @@ export function purchase(save: Save, character: CharacterName, id: string): bool
 
 // Keep unbanked pickups local to the attempt. A retry or reload must not
 // let the same unfinished level pay out repeatedly.
+export function pickupBaseValue(level: number): number {
+  if (!Number.isInteger(level) || level < 1 || level >= FINAL_LEVEL) return 0;
+  return level < 5 ? 1 : level < 8 ? 2 : 3;
+}
+
 export class LevelRewards {
-  points = 0;
   combo = 0;
   private lastPickup?: number;
+  private byCharacter = new Map<CharacterName, number>();
+  private lastCharacter?: CharacterName;
+
+  get points() { return [...this.byCharacter.values()].reduce((total, points) => total + points, 0); }
 
   collect(save: Save, level: number, character: CharacterName, nowMs: number): number {
-    if (!Number.isInteger(level) || level < 1 || level >= FINAL_LEVEL) return 0;
+    const base = pickupBaseValue(level);
+    if (!base) return 0;
     const elapsed = this.lastPickup === undefined ? Infinity : nowMs - this.lastPickup;
-    this.combo = elapsed >= 0 && elapsed <= 1500 ? this.combo + 1 : 1;
+    this.combo = this.lastCharacter === character && elapsed >= 0 && elapsed <= 1500 ? this.combo + 1 : 1;
     this.lastPickup = nowMs;
-    const gained = (level <= 5 ? 1 : 2) + rank(save, character, 'punts_extra') + (this.combo >= 3 ? 1 : 0);
-    this.points += gained;
+    this.lastCharacter = character;
+    const gained = base + rank(save, character, 'punts_extra') + (this.combo >= 3 ? 1 : 0);
+    this.byCharacter.set(character, (this.byCharacter.get(character) ?? 0) + gained);
     return gained;
+  }
+
+  forfeit(character: CharacterName): number {
+    const lost = this.byCharacter.get(character) ?? 0;
+    this.byCharacter.delete(character);
+    if (this.lastCharacter === character) {
+      this.combo = 0;
+      this.lastPickup = undefined;
+      this.lastCharacter = undefined;
+    }
+    return lost;
   }
 
   bank(save: Save): number {
     const gained = Math.min(this.points, Number.MAX_SAFE_INTEGER - save.points);
     save.points += gained;
-    this.points = 0;
+    this.byCharacter.clear();
+    this.combo = 0;
+    this.lastPickup = undefined;
+    this.lastCharacter = undefined;
     return gained;
   }
 }

@@ -89,5 +89,12 @@ export function levelPanel(scene: Phaser.Scene, options: Panel) {
     if (reserve) once(reserve.choose);
   };
   scene.input.keyboard!.on('keydown', choose);
-  scene.events.once('shutdown', () => scene.input.keyboard?.off('keydown', choose));
+  const close = () => {
+    scene.input.keyboard?.off('keydown', choose);
+    scene.events.off('shutdown', close);
+    scene.tweens.killTweensOf(root);
+    root.destroy(true);
+  };
+  scene.events.once('shutdown', close);
+  return close;
 }

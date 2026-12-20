@@ -101,6 +101,9 @@ export function gameControls(
     disablePause() {
       pause.disabled = true;
     },
+    enablePause() {
+      pause.disabled = false;
+    },
     get paused() {
       return paused;
     },

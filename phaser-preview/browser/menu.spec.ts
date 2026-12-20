@@ -52,7 +52,7 @@ test('all six portraits and shops are available, and practice uses the same team
       .toBeGreaterThan(0);
     await pick.click();
     await expect(page.getByRole('heading', { name: 'Botiga · ' + name })).toBeVisible();
-    await expect(page.getByRole('article')).toHaveCount(5);
+    await expect(page.getByRole('article')).toHaveCount(6);
   }
   await picks.getByRole('button', { name: 'Umbreon' }).press('ArrowUp');
   await expect(picks.getByRole('button', { name: 'Flareon', pressed: true })).toBeFocused();
@@ -68,7 +68,7 @@ test('all six portraits and shops are available, and practice uses the same team
 });
 
 test('a failed shop write leaves the balance and rank intact and permits a retry', async ({ page }) => {
-  const profile = { ...emptySave(), points: 20, muted: true };
+  const profile = { ...emptySave(), points: 28, muted: true };
   await openMenu(page, profile);
   await expect(page.getByRole('button', { name: /Vida extra/ })).toBeDisabled();
   await page.evaluate((key) => {
@@ -84,13 +84,29 @@ test('a failed shop write leaves the balance and rank intact and permits a retry
   const triple = page.getByRole('article').filter({ hasText: 'Triple salt' });
   await triple.getByRole('button').click();
   await expect(page.getByRole('alert')).toContainText('No s’ha pogut desar');
-  await expect(page.getByText('Punts disponibles: 20')).toBeVisible();
+  await expect(page.getByText('Punts disponibles: 28')).toBeVisible();
   await expect(triple).toContainText('0/1');
   expect(await saved(page)).toEqual(profile);
   await triple.getByRole('button').click();
   await expect(page.getByRole('alert', { includeHidden: true })).toBeEmpty();
   await expect(triple.getByRole('button')).toBeDisabled();
   expect(await saved(page)).toMatchObject({ points: 0, upgrades: { Pikachu: { triple_salt: 1 } } });
+});
+
+test('dodge is a one-time upgrade for the selected character', async ({ page }) => {
+  await openMenu(page, { ...emptySave(), points: 84, muted: true });
+  const dodge = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Esquiva' }) });
+  const buy = dodge.getByRole('button', { name: /42 punts/ });
+  await buy.click();
+  await expect(dodge).toContainText('1/1');
+  await expect(dodge.getByRole('button', { name: /Màxim/ })).toBeDisabled();
+  await expect(page.getByText('Punts disponibles: 42')).toBeVisible();
+  await page.getByRole('button', { name: 'Jolteon', exact: true }).click();
+  await expect(dodge).toContainText('0/1');
+  await expect(buy).toBeEnabled();
+  await page.reload();
+  await expect(dodge).toContainText('1/1');
+  expect(await saved(page)).toMatchObject({ points: 42, upgrades: { Pikachu: { esquiva: 1 } } });
 });
 
 test('changing the selection only replaces a checkpoint after confirmation', async ({ page }) => {
